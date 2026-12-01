@@ -3,65 +3,39 @@ package skiwi.collab
 import sbirds.db.*
 import cats.effect.*
 import skiwi.core.Rendezvous
-import skiwi.db.{ClusterNode, ClusterStore}
 
 import java.util.UUID
-import scala.concurrent.duration.*
 import skiwi.core.ErrorCode
 
-/**
- * 3ノード構成の設定。internalUrl は他ノードから到達できるこのノードのURL（例: http://10.0.0.11:8080）。
- * secret はノード間転送の印（外部から転送済みを装えないようにする）。
- */
-final case class ClusterConfig(nodeId: String,
-                               internalUrl: String,
-                               secret: String,
-                               heartbeatEvery: FiniteDuration = 5.seconds,
-                               deadAfter: FiniteDuration = 15.seconds)
-
-/** ノードの生存管理とページの担当決定。生存ノードはDBのハートビートで判断する（etcd等は使わない）。 */
+/** ノードの生存管理（sbirds-lib の Cluster）と、ページの担当の決定. */
 final class ClusterManager(val cfg: ClusterConfig, store: ClusterStore) {
 
-  private val nodes: Ref[IO, List[ClusterNode]] = Ref.unsafe(Nil)
+  private val core =
+    new Cluster(
+      cfg,
+      store,
+      ErrorCode.ClusterHeartbeatFailed,
+      ErrorCode.ClusterLeaveFailed,
+      ErrorCode.ClusterRefreshFailed
+    )
 
-  def self: String = cfg.nodeId
+  def self: String = core.self
 
-  def aliveNodes: IO[List[ClusterNode]] = nodes.get
+  def aliveNodes: IO[List[ClusterNode]] = core.aliveNodes
 
   /** ページの担当ノード。生存ノードが分からない間（起動直後・DB障害時）は None（＝自ノードで処理）。 */
   def ownerOf(pageId: UUID): IO[Option[ClusterNode]] =
-    nodes.get.map(ns => Rendezvous.pick(pageId.toString, ns)(_.id))
+    core.aliveNodes.map(ns => Rendezvous.pick(pageId.toString, ns)(_.id))
 
-  /** ハートビートを打ち、生存ノード集合が変わったら onChange を呼ぶ。 */
-  def loop(onChange: IO[Unit]): IO[Nothing] = {
-    val tick =
-      for {
-        _ <- store.heartbeat(cfg.nodeId, cfg.internalUrl)
-        now <- store.alive(cfg.deadAfter)
-        old <- nodes.getAndSet(now)
-        changed = old.map(_.id) != now.map(_.id)
-        _ <- IO.whenA(changed)(
-          sbirds.observe.Log.println(s"[cluster] ${cfg.nodeId}: alive nodes = ${now.map(_.id).mkString(", ")}") *>
-            IO.whenA(old.nonEmpty)(onChange)
-        )
-      } yield ()
-    Periodic.run(Duration.Zero, cfg.heartbeatEvery, ErrorCode.ClusterHeartbeatFailed)(tick)
-  }
+  /** ハートビートを打ち、生存ノード集合が変わったら onChange を呼ぶ（起動直後の最初の読み込みでは呼ばない）。 */
+  def loop(onChange: IO[Unit]): IO[Nothing] =
+    core.loop((old, now) => IO.whenA(old.nonEmpty && old.map(_.id) != now.map(_.id))(onChange))
 
   /** 停止時に登録を消し、他ノードがすぐに担当を引き継げるようにする。 */
-  def leave: IO[Unit] =
-    store.remove(cfg.nodeId).handleErrorWith(e =>
-      sbirds.observe.Log.report(ErrorCode.ClusterLeaveFailed, e.toString, e)
-    )
+  def leave: IO[Unit] = core.leave
 
-  /**
-   * 起動時: 生存ノード一覧だけを読む（自分の登録は、HTTPサーバーが待ち受けを始めてから loop で行う。
-   * 先に登録すると、他ノードがまだ接続できないこのノードへ転送してしまうため）。
-   */
-  def refresh: IO[Unit] =
-    store.alive(cfg.deadAfter).flatMap(nodes.set).handleErrorWith(e =>
-      sbirds.observe.Log.report(ErrorCode.ClusterRefreshFailed, e.toString, e)
-    )
+  /** 起動時: 生存ノード一覧だけを読む（自分の登録は loop で行う）。 */
+  def refresh: IO[Unit] = core.refresh
 
   /** 生存確認用の HTTP クライアント（使い回す） */
   private lazy val http = java.net.http.HttpClient.newBuilder().connectTimeout(java.time.Duration.ofSeconds(2)).build()

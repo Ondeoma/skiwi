@@ -6,7 +6,8 @@ import cats.effect.*
 import cats.syntax.all.*
 import skiwi.api.*
 import sbirds.auth.OidcConfig
-import skiwi.collab.{ClusterConfig, CollabConfig}
+import skiwi.collab.CollabConfig
+import sbirds.db.ClusterConfig
 import sbirds.mail.SmtpConfig
 import sbirds.storage.S3Config
 
@@ -67,14 +68,7 @@ object Config {
       // SCIM: 設定するとSCIMエンドポイントを有効化し、グループ所属はSCIMを正とする
       val scimToken = secretOpt("SCIM_TOKEN", 24)
       // 3ノード構成: NODE_URL（他ノードから届くこのノードのURL）を設定すると有効。CLUSTER_SECRET は全ノード共通の秘密値
-      val cluster = opt("NODE_URL").map { url =>
-        ClusterConfig(
-          nodeId = opt("NODE_ID").getOrElse(java.net.InetAddress.getLocalHost.getHostName),
-          internalUrl = url.stripSuffix("/"),
-          secret = secretOpt("CLUSTER_SECRET", 16)
-            .getOrElse(throw new IllegalArgumentException("NODE_URL を設定したときは CLUSTER_SECRET（16文字以上）も設定してください"))
-        )
-      }
+      val cluster = ClusterConfig.fromEnv().fold(e => throw new IllegalArgumentException(e), identity)
       // 同時編集の上限（どれも省ける。0 にするとその制限をしない）
       val collabDefaults = CollabConfig()
       val collab = collabDefaults.copy(

@@ -216,7 +216,7 @@ final class Collab(
       case Some(s) if s.isAdmin =>
         val page = req.uri.query.params.get("page").flatMap(uuidOpt)
         for {
-          alive <- cluster.fold(IO.pure(List.empty[skiwi.db.ClusterNode]))(_.aliveNodes)
+          alive <- cluster.fold(IO.pure(List.empty[ClusterNode]))(_.aliveNodes)
           owner <- page.flatTraverse(p => cluster.flatTraverse(_.ownerOf(p)))
           rooms <- registry.get.map(_.size)
           cs <- conns.get.map(_.size)
@@ -731,16 +731,11 @@ final class Collab(
 
   private def isForwarded(req: Request[IO]): Boolean =
     cluster.exists { cl =>
-      req.headers.get(ForwardHeader).exists(h =>
-        MessageDigest.isEqual(
-          h.head.value.getBytes(StandardCharsets.UTF_8),
-          cl.cfg.secret.getBytes(StandardCharsets.UTF_8)
-        )
-      )
+      req.headers.get(ForwardHeader).exists(h => cl.cfg.authorized(h.head.value))
     }
 
   /** 担当ノードへWebSocketを中継する。担当ノードが認証を拒否したらその応答を返す。到達できなければ None（自ノードで処理）。 */
-  private def proxy(owner: skiwi.db.ClusterNode,
+  private def proxy(owner: ClusterNode,
                     req: Request[IO],
                     pageId: UUID,
                     wsb: WebSocketBuilder[IO]): IO[Option[Response[IO]]] =
@@ -758,7 +753,7 @@ final class Collab(
           "owner" -> owner.id
         )(client.connectHighLevel(wsReq).allocated.timeout(2.seconds).attempt).flatMap {
           case Left(e) =>
-            Collab.handshakeStatus(e) match {
+            sbirds.http.JdkWebSocket.handshakeStatus(e) match {
               case Some(code) => Status.fromInt(code).toOption.map(st => Response[IO](st)).pure[IO]
               case None =>
                 sbirds.observe.Log.println(
@@ -794,10 +789,4 @@ final class Collab(
 object Collab {
   val UpdateChannel = "skiwi_update"
   val AccessChannel = "skiwi_access"
-
-  /** WebSocketのハンドシェイクで相手が返したHTTPステータス（拒否された場合）。 */
-  def handshakeStatus(e: Throwable): Option[Int] =
-    Iterator.iterate(e)(_.getCause).takeWhile(_ != null).take(10).collectFirst {
-      case h: java.net.http.WebSocketHandshakeException => h.getResponse.statusCode()
-    }
 }

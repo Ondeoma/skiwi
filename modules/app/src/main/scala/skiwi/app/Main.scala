@@ -14,10 +14,10 @@ import org.http4s.ember.server.EmberServerBuilder
 import org.http4s.server.staticcontent.*
 import skiwi.api.*
 import sbirds.auth.{OidcClient, OidcConfig}
-import skiwi.collab.{ClusterConfig, ClusterManager, Collab, CollabConfig}
+import skiwi.collab.{ClusterManager, Collab, CollabConfig}
 import doobie.implicits.*
 import skiwi.db.{
-  AccessRequestStore, AttachmentStore, ClusterStore, DocStore, OpsStore, CommentStore, ScimStore, SearchStore,
+  AccessRequestStore, AttachmentStore, DocStore, OpsStore, CommentStore, ScimStore, SearchStore,
   ShareStore, Store, WebhookStore, DatabaseStore, AutomationStore, InboundStore, BackupStore, IntegrationStore
 }
 import skiwi.notify.Notifier
@@ -120,7 +120,7 @@ object Main extends IOApp.Simple {
         sess = new SessionAuth(store, ops, cfg.api)
         bus = new PgBus(cfg.db, xa, ErrorCode.BusHandlerFailed, ErrorCode.BusListenerDisconnected)
         cluster = cfg.cluster.map(c => new ClusterManager(c, new ClusterStore(xa)))
-        wsc <- cluster.traverse(_ => skiwi.collab.JdkWebSocket.client()) // 担当ノードへの転送用（クラスタ構成のときだけ）
+        wsc <- cluster.traverse(_ => sbirds.http.JdkWebSocket.client()) // 担当ノードへの転送用（クラスタ構成のときだけ）
         mentions = new Mentions(store, ops, sess)
         collab = new Collab(
           store,
