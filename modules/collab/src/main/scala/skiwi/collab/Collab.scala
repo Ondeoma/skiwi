@@ -17,7 +17,7 @@ import skiwi.api.SessionAuth
 import skiwi.collab.{Protocol as Wire}
 import sbirds.auth.Crypto
 import skiwi.core.*
-import skiwi.db.{DocStore, OpsStore, PgBus, Store}
+import skiwi.db.{DocStore, OpsStore, Store}
 import sbirds.observe.{Metrics, Telemetry}
 import sbirds.http.Errors
 
