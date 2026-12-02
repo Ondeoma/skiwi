@@ -1,7 +1,7 @@
 import { expect, test, type Browser, type Page } from '@playwright/test'
 import { api, cleanup, editorRun, makeUser, open as openAs, waitContent, type TestUser } from './helpers'
 
-/** 段組みブロックと、ゲスト向けの表示（ヘッダーを出さない・本文の上下のHTML） */
+/** 段組みブロックと、ゲスト向けの表示（ヘッダーを出さない・本文の上下のHTML）、サイドメニューの幅 */
 test.describe.configure({ mode: 'serial' })
 
 let u: TestUser
@@ -102,4 +102,44 @@ test('ゲスト向け: ヘッダーを出さず、本文の上下にHTMLを隔�
   await expect(guest.getByTestId('guest-title')).toHaveText('段組みのページ')
   await expect.poll(width).toBeGreaterThan(1000)
   await ctx.close()
+})
+
+test('サイドメニュー: 右端の境界をドラッグして幅を変えられ、開き直しても残る. ダブルクリックで元の幅', async ({ browser }) => {
+  const page = await open(browser, `/w/${ws.id}/p/${pg.id}`, { width: 1280, height: 800 })
+  const side = page.getByTestId('side'), grip = page.getByTestId('side-resizer')
+  const width = async () => Math.round((await side.boundingBox())!.width)
+  await expect(side).toBeVisible()
+  expect(await width()).toBe(290)
+  const g = (await grip.boundingBox())!
+  await page.mouse.move(g.x + g.width / 2, g.y + 200)
+  await page.mouse.down()
+  await page.mouse.move(g.x + g.width / 2 + 60, g.y + 200, { steps: 4 })
+  await page.mouse.move(g.x + g.width / 2 + 110, g.y + 200, { steps: 4 })
+  await page.mouse.up()
+  expect(await width()).toBe(400)
+  // 本文はメニューの右から始まる
+  expect(Math.round((await page.locator('section.main').boundingBox())!.x)).toBe(400)
+  // 狭くしすぎない（200px まで）
+  await page.mouse.move(g.x + g.width / 2 + 110, g.y + 200)
+  await page.mouse.down()
+  await page.mouse.move(g.x - 400, g.y + 200, { steps: 4 })
+  await page.mouse.up()
+  expect(await width()).toBe(200)
+  // キーボード: → で 16px 広げる
+  await grip.focus()
+  await page.keyboard.press('ArrowRight')
+  expect(await width()).toBe(216)
+  // 開き直しても残る
+  await page.reload()
+  await expect(side).toBeVisible()
+  expect(await width()).toBe(216)
+  // 閉じる・開くも、その幅で
+  await page.getByTestId('side-close').click()
+  await expect(side).toHaveClass(/closed/)
+  // ダブルクリックで元の幅に戻す
+  await page.keyboard.press('Control+Backslash')
+  await expect(side).not.toHaveClass(/closed/)
+  await grip.dblclick()
+  expect(await width()).toBe(290)
+  await page.context().close()
 })

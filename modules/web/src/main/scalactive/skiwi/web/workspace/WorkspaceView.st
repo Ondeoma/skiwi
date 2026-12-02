@@ -273,7 +273,11 @@ def onCommand(s: State, cmd: String): Unit = cmd match {
   case _ => ()
 }
 
-def sideClass: String = List("side") ++ Option.when(!SideMenu.open.v)("closed") ++ Option.when(SideMenu.narrow.v)("overlay") mkString " "
+def sideClass: String = List("side") ++ Option.when(!SideMenu.open.v)("closed") ++ Option.when(SideMenu.narrow.v)("overlay") ++
+  Option.when(SideMenu.resizing.v)("resizing") mkString " "
+
+/** 広い画面では、保存した幅（狭い画面では CSS の幅のまま） */
+def sideStyle: String = if (SideMenu.narrow.v) "" else s"--side-w: ${SideMenu.width.v}px"
 
 def tabClass(name: String): String = if (Store.sidePanel.v == name) "on" else ""
 
@@ -293,7 +297,7 @@ def favItemClass(p: Page): String = if (WsRoute.isActive(pageHref(p))) "fav-item
     <AppHeader :side-open="SideMenu.open.v" :shortcut="shortcut" @open-side="SideMenu.open := true" />
     <div class="layout">
       <div v-if="SideMenu.narrow.v && SideMenu.open.v" class="side-backdrop" @click="SideMenu.open := false"></div>
-      <aside :class="sideClass" :inert="!SideMenu.open.v" data-testid="side">
+      <aside :class="sideClass" :style="sideStyle" :inert="!SideMenu.open.v" data-testid="side">
         <div class="side-head">
           <Combo class="ws-combo" :bind="Some(s.wsSel)" :live="Some(wsOptions)" :onChange="v => onSelectWs(s, v)" placeholder="ワークスペースを検索…" testid="ws-select" />
           <button class="side-close" :title='s"サイドメニューを閉じる（$shortcut）"' data-testid="side-close" @click="SideMenu.open := false">«</button>
@@ -427,6 +431,7 @@ def favItemClass(p: Page): String = if (WsRoute.isActive(pageHref(p))) "fav-item
         <template v-for="p in Store.duplicateTarget.v.toList" :key="p.id">
           <DuplicateDialog :page="p" @close="Store.duplicateTarget := None" />
         </template>
+        <div v-if="!SideMenu.narrow.v" class="side-resizer" role="separator" aria-orientation="vertical" aria-label="サイドメニューの幅" tabindex="0" :aria-valuenow="SideMenu.width.v.toString" title="ドラッグで幅を変える（ダブルクリックで元の幅）" data-testid="side-resizer" @pointerdown="SideMenu.startResize(event)" @dblclick="SideMenu.resetWidth()" @keydown="SideMenu.resizeKey(event)"></div>
       </aside>
       <section class="main">
         <template v-for="k in s.page.v" :key="k._2">
@@ -441,13 +446,17 @@ def favItemClass(p: Page): String = if (WsRoute.isActive(pageHref(p))) "fav-item
 <style scoped>
 .shell { display: flex; flex-direction: column; height: 100%; }
 .layout { display: flex; flex: 1; min-height: 0; position: relative; overflow: hidden; }
-.side { width: 290px; flex: none; transition: margin-left .18s ease; background: var(--side); border-right: 1px solid var(--line); display: flex; flex-direction: column; }
+.side { position: relative; width: var(--side-w, 290px); flex: none; transition: margin-left .18s ease; background: var(--side); border-right: 1px solid var(--line); display: flex; flex-direction: column; }
 .side-head { padding: .6rem .6rem .3rem; display: flex; gap: .3rem; align-items: center; }
 .side-tools { display: flex; align-items: center; gap: 2px; padding: 0 .5rem .5rem; flex-wrap: wrap; }
 .side-tools > button, .side-tools .ws-menu-wrap > button { border: none; border-radius: 6px; padding: 2px 7px; color: var(--muted); font-size: .9rem; display: inline-flex; align-items: center; gap: 3px; }
 .side-tools > button:hover, .side-tools .ws-menu-wrap > button:hover { background: var(--hover); color: var(--fg); }
 .tl { font-size: .72rem; }
-.side.closed { margin-left: -290px; }
+.side.closed { margin-left: calc(-1 * var(--side-w, 290px)); }
+.side.resizing { transition: none; }
+/* 右端の境界（つかめる幅は 8px. 乗せる・ドラッグ中・フォーカスで線を出す） */
+.side-resizer { position: absolute; top: 0; bottom: 0; right: -4px; width: 8px; z-index: 5; cursor: col-resize; touch-action: none; }
+.side-resizer:hover, .side.resizing .side-resizer, .side-resizer:focus-visible { background: linear-gradient(to right, transparent 3px, var(--accent) 3px, var(--accent) 5px, transparent 5px); outline: none; }
 .fav { color: var(--muted); }
 .fav.on { color: #eab308; }
 .side-close { border: none; color: var(--muted); padding: 0 6px; font-size: 1rem; }
