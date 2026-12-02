@@ -273,34 +273,41 @@ test('取り込み: Notion・Confluence・Word', async ({ browser }) => {
 
   // Confluence: index.html の階層で並べ、本文だけを取り込む
   const cpage = (title: string, body: string, after = '') => strToU8(`<html><head><title>SPACE : ${title}</title></head><body><div id="breadcrumb-section">パンくず</div><h1 id="title-heading"><span id="title-text">SPACE : ${title}</span></h1><div id="main-content" class="skiwi-content">${body}</div>${after}<div id="footer">フッター</div></body></html>`)
-  // 本文の外の「添付ファイル」の欄（添付 ID のファイル名で書き出される）. 添付の ZIP は開かずに添付ファイルにする
+  // 添付は「attachments/ページID/添付ID.拡張子」で書き出される. 本文に埋め込んだファイルは、Confluence にログインしないと見えないサムネイルの画像になっている.
+  // 古い形の書き出しには、本文の外に「Attachments:」の欄がある. 本文から使っていない添付は、どちらの形でも末尾の一覧にする
+  const embedded = '<span class="confluence-embedded-file-wrapper"><a class="confluence-embedded-file" href="attachments/200/302.yml" data-linked-resource-default-alias="db.docker-compose.yml">'
+    + '<img src="https://example.atlassian.net/wiki/download/thumbnails/200/db.docker-compose.yml?version=1" height="250" /></a></span>'
   const attachments = '<div class="pageSection group"><div class="pageSectionHeader"><h2 id="attachments" class="pageSectionTitle">Attachments:</h2></div><div class="greybox" align="left">'
     + '<a href="attachments/200/301.zip">env.devcontainer.zip</a> (application/zip)<br/>'
-    + '<a href="attachments/200/302.yml">db.docker-compose.yml</a> (application/octet-stream)<br/>'
     + '<a href="attachments/200/303">構成図</a> (application/vnd.jgraph.mxfile)<br/></div></div>'
   await importZip('confluence.zip', {
     'SPACE/index.html': strToU8('<html><body><div id="main-content"><div class="pageSection"><ul><li><a href="Home_100.html">ホーム</a><ul><li><a href="Child_200.html">子ページ</a></li></ul></li></ul></div></div><p>Confluence</p></body></html>'),
     'SPACE/Home_100.html': cpage('ホーム', '<p>ようこそ</p><p><a href="Child_200.html">子ページへ</a></p>'),
-    'SPACE/Child_200.html': cpage('子ページ', '<p>子の本文</p><p><a href="attachments/200/302.yml">db.docker-compose.yml</a></p>', attachments),
+    'SPACE/Child_200.html': cpage('子ページ', `<p>子の本文</p><h4>共通の DB ${embedded}</h4>`, attachments),
     'SPACE/attachments/200/301.zip': zipSync({ 'README.md': strToU8('# 中の説明\n') }),
     'SPACE/attachments/200/302.yml': strToU8('services: {}\n'),
     'SPACE/attachments/200/303': strToU8('<mxfile/>'),
+    'SPACE/attachments/200/304.txt': strToU8('どこからも使っていない添付\n'),
   })
   const after = await api(owner, 'GET', `/api/workspaces/${ws.id}/pages`)
   const home = after.find((x: any) => x.title === 'ホーム'), child = after.find((x: any) => x.title === '子ページ')
   expect(child.parentId).toBe(home.id)
   const homeText = (await api(owner, 'GET', `/api/pages/${home.id}/content`)).text
   expect(homeText).toContain('ようこそ')
-  expect(after.map((x: any) => x.title)).not.toContain('中の説明') // 添付の ZIP は開かない
+  // 添付の ZIP は開かず、添付の .txt もページにしない
+  expect(after.map((x: any) => x.title)).toEqual(expect.not.arrayContaining(['中の説明', '304', 'どこからも使っていない添付']))
+  const childContent = await contentOf(child.id)
   const childText = (await api(owner, 'GET', `/api/pages/${child.id}/content`)).text as string
+  expect(nodes(childContent, 'image')).toHaveLength(0) // 埋め込んだファイルのサムネイルは画像にしない
+  expect(childText.match(/db\.docker-compose\.yml/g)).toHaveLength(1) // ファイル名のリンクになり、一覧には重ねない
   expect(childText).toContain('添付ファイル')
   expect(childText).toContain('env.devcontainer.zip')
+  expect(childText).toContain('304.txt')
   expect(childText).not.toContain('構成図') // 拡張子のない添付（draw.io の図のデータ）は一覧に出さない
-  expect(childText.match(/db\.docker-compose\.yml/g)).toHaveLength(1) // 本文から使っている添付は一覧に重ねない
-  expect(JSON.stringify(await contentOf(child.id)).match(/\/api\/attachments\//g)).toHaveLength(2)
-  // 添付は元の名前で上げる（書き出しのファイル名は「添付ID.拡張子」）
+  expect(JSON.stringify(childContent).match(/\/api\/attachments\//g)).toHaveLength(3)
+  // 添付は元の名前で上げる（名前の分からないものは「添付ID.拡張子」のまま）
   expect(psql(`select string_agg(filename || ' ' || content_type, ',' order by filename) from attachment where page_id = '${child.id}'`).trim())
-    .toBe('db.docker-compose.yml application/octet-stream,env.devcontainer.zip application/zip')
+    .toBe('304.txt application/octet-stream,db.docker-compose.yml application/octet-stream,env.devcontainer.zip application/zip')
   expect(homeText).not.toContain('フッター')
 
   // Word（Google ドキュメントの .docx 書き出し）

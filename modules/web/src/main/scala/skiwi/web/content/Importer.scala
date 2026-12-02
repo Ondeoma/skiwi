@@ -168,14 +168,16 @@ object Importer {
         if (total > MaxTotal) Future.failed(new Exception("合計 100MB までです"))
         else {
           val ext = if (path.contains(".")) path.split("\\.", -1).last.toLowerCase else path.toLowerCase
-          // Notion の書き出しは ZIP の中に ZIP が入っていることがある. 書き出しの attachments/ の下の ZIP は、添付ファイルなので開かない
-          if (ext == "zip" && depth < 2 && !(depth > 0 && AttachmentDir.findFirstIn(path).isDefined)) {
+          // ZIP の中の attachments/ の下（Confluence・skiwi の書き出しの添付）は、拡張子によらず添付ファイルにする（ZIP も開かない）
+          val attachment = depth > 0 && AttachmentDir.findFirstIn(path).isDefined
+          // Notion の書き出しは ZIP の中に ZIP が入っていることがある
+          if (ext == "zip" && depth < 2 && !attachment) {
             Io.unzip(data).flatMap(es =>
               sequentially(es.filterNot(_._1.endsWith("/")))((p, d) => add(p, d, depth + 1))
             )
-          } else if (isText(path)) { texts += Entry(path, Db.decodeText(data)); Future.successful(()) }
-          else if (ext == "csv") { csvs += Entry(path, Db.decodeText(data)); Future.successful(()) }
-          else if (ext == "docx")
+          } else if (!attachment && isText(path)) { texts += Entry(path, Db.decodeText(data)); Future.successful(()) }
+          else if (!attachment && ext == "csv") { csvs += Entry(path, Db.decodeText(data)); Future.successful(()) }
+          else if (!attachment && ext == "docx")
             Io.docxToHtml(data).map(h => texts += Entry("(?i)\\.docx$".r.replaceFirstIn(path, ".html"), h))
           else {
             val mime = ImageExt.getOrElse(
@@ -221,27 +223,40 @@ object Importer {
 
   /**
    * Confluence のページ: タイトルと本文（#main-content）だけにする.
-   * 本文の外の「添付ファイル」の欄にあり、本文から使っていない添付は、末尾に「添付ファイル」の一覧として足す（取り込みでアップロードする）
+   * 本文に埋め込んだファイル（a.confluence-embedded-file. 中は Confluence にログインしないと見えないサムネイル）は、ファイル名のリンクにする.
+   * 本文から使っていない添付（本文の外の「添付ファイル」の欄にあるもの、書き出しの attachments/ページID/ にあるもの）は、
+   * 末尾に「添付ファイル」の一覧として足す（取り込みでアップロードする）. path: このページのファイル、files: 書き出しの全ファイル
    */
-  private def cleanConfluence(html: String): String = {
+  private def cleanConfluence(html: String, path: String, files: Set[String]): String = {
     val doc = parse(html)
     var title = first(doc, "#title-text").map(text).getOrElse(JsLike.trim(doc.title))
     title = "^.*?\\s:\\s".r.replaceFirstIn(title, "") // 「スペース名 : ページ名」
     val main = first(doc, "#main-content").getOrElse(doc.body)
     all(main, ".confluence-information-macro-icon, .expand-control-icon, script, style").foreach(remove)
-    val used = (all(main, "img[src]").map(attr(_, "src")) ++ all(main, "a[href]").map(attr(_, "href"))).toSet
+    all(main, "a.confluence-embedded-file").foreach { a =>
+      val name = Some(attr(a, "data-linked-resource-default-alias")).filter(_.nonEmpty)
+        .getOrElse(attr(a, "href").split("/", -1).last)
+      a.textContent = name
+    }
+    val dir = dirOf(path)
+    def full(h: String) = resolvePath(dir, h)
+    val used = (all(main, "img[src]").map(attr(_, "src")) ++ all(main, "a[href]").map(attr(_, "href"))).map(full).toSet
     // 拡張子のないもの（draw.io の図のデータ。本文の図から使う）は除く
     def isFile(h: String) = AttachmentDir.findFirstIn(h).isDefined && !h.matches("(?i)^[a-z]+:.*") &&
       h.split("[?#]", -1)(0).split("/", -1).last.contains(".")
-    val extra =
+    val listed =
       if (main eq doc.body) Nil
       else all(doc, "a[href]").filter(a => !main.contains(a)).map(a => attr(a, "href") -> text(a))
-        .filter((h, _) => isFile(h) && !used(h))
-        .distinctBy(_._1)
+    val stored = "(\\d+)\\.html?$".r.findFirstMatchIn(path).toList.flatMap { m =>
+      val prefix = (if (dir.nonEmpty) s"$dir/" else "") + s"attachments/${m.group(1)}/"
+      files.toList.filter(_.startsWith(prefix)).sorted(Ordering.fromLessThan[String](naturalSort(_, _) < 0))
+        .map(f => f.drop(dir.length).stripPrefix("/") -> "")
+    }
+    val extra = (listed ++ stored).filter((h, _) => isFile(h) && !used(full(h))).distinctBy((h, _) => full(h))
     val esc = (s: String) => s.replace("&", "&amp;").replace("<", "&lt;").replace("\"", "&quot;")
     val list =
       if (extra.isEmpty) ""
-      else extra.map((h, t) => s"""<li><a href="${esc(h)}">${esc(if (t.nonEmpty) t else h)}</a></li>""")
+      else extra.map((h, t) => s"""<li><a href="${esc(h)}">${esc(if (t.nonEmpty) t else h.split("/", -1).last)}</a></li>""")
         .mkString("<h2>添付ファイル</h2><ul>", "", "</ul>")
     s"<h1>${esc(title)}</h1>${main.innerHTML}$list"
   }
@@ -262,8 +277,9 @@ object Importer {
     out.toMap
   }
 
-  /** 取り込むファイルの並びを整える（Notion: ID を外す、Confluence: 親子の階層に並べ直す）. kind: notion / confluence */
-  private def normalize(texts: List[Entry], csvs: List[Entry]): (List[Entry], List[Entry], Option[String]) =
+  /** 取り込むファイルの並びを整える（Notion: ID を外す、Confluence: 親子の階層に並べ直す）. kind: notion / confluence. files: 本文以外のファイル（添付） */
+  private def normalize(texts: List[Entry], csvs: List[Entry], files: Set[String])
+    : (List[Entry], List[Entry], Option[String]) =
     if (isNotion(texts, csvs)) {
       def fix(e: Entry) = e.copy(orig = Some(e.path), path = stripNotion(e.path))
       // 「X.csv」と「X_all.csv」がある場合は _all（非表示の列も含む）を使う
@@ -292,7 +308,7 @@ object Importer {
         }
       }
       (
-        pages.map(e => Entry(s"${virtual(e.path, mutable.Set.empty)}.html", cleanConfluence(e.text), Some(e.path))),
+        pages.map(e => Entry(s"${virtual(e.path, mutable.Set.empty)}.html", cleanConfluence(e.text, e.path, files), Some(e.path))),
         Nil,
         Some("confluence")
       )
@@ -351,7 +367,7 @@ object Importer {
                   files: List[dom.File],
                   created: mutable.ArrayBuffer[(Node, String)]): Future[Unit] =
     readFiles(files).flatMap { read =>
-      val (texts, csvs, kind) = normalize(read.texts, read.csvs)
+      val (texts, csvs, kind) = normalize(read.texts, read.csvs, read.images.keySet)
       val images = read.images
       if (texts.isEmpty && csvs.isEmpty) Dialog.alert("取り込める Markdown / HTML / Word / CSV ファイルがありませんでした")
       else {
@@ -500,7 +516,7 @@ object Importer {
       if ("(?i)^[a-z]+:|^/|^#".r.findFirstIn(href).isDefined) Future.successful(())
       else {
         val path = resolvePath(dir, href)
-        if (isText(path)) {
+        if (isText(path) && !images.contains(path)) {
           // ほかのページへのリンク. 見つからなければ、Notion のファイル名の ID で探す（ID は書き出し全体で一意）
           val nid = "(?i)([0-9a-f]{32})\\.\\w+$".r.findFirstMatchIn(path).map(_.group(1))
           val target = byPath.get(path).orElse(nid.flatMap(id => byPath.find(_._1.contains(id)).map(_._2)))
