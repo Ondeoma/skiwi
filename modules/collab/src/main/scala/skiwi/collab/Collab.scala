@@ -21,8 +21,6 @@ import skiwi.db.{DocStore, OpsStore, Store}
 import sbirds.observe.{Metrics, Telemetry}
 import sbirds.http.Errors
 
-import java.nio.charset.StandardCharsets
-import java.security.MessageDigest
 import java.util.UUID
 import scala.concurrent.duration.*
 
