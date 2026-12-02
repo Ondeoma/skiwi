@@ -249,7 +249,7 @@ skea／skawau との連携・APIトークン・API の説明書・管理者向�
 ## 取り込み・書き出し
 - **取り込み**: 「⋯」→「ページを取り込む」、またはページの「⋯」→「子ページとして取り込む」で Markdown（.md）/ HTML / Word（.docx。mammoth で変換。Google ドキュメントは .docx で保存）/ CSV（データベースにする）を新しいページにする。
   - **Notion**: 「Markdown と CSV」の書き出し ZIP（ZIP の中の ZIP も可）。ページ名の ID を外し、ID でリンクをたどる。CSV はデータベースにして、同じ名前のページを項目の本文にする。
-  - **Confluence**: HTML の書き出し ZIP。`index.html` の目次で親子を作り、`#main-content` だけを取り出す。
+  - **Confluence**: HTML の書き出し ZIP。`index.html` の目次で親子を作り、`#main-content` だけを取り出す。本文の外の添付の欄にある添付（`attachments/` の下。ZIP も開かない）は、末尾の「添付ファイル」の一覧にしてアップロードする。
   - 複数ファイル・ZIP をまとめて選べる。ZIP のフォルダ構成はページの親子になる（`A.md` と `A/` は同じページ、`A/index.md`・`README.md` はフォルダのページの本文）。
   - 先頭の見出し1がページ名になる。表・ToDo（`- [ ]`）・コード・` ```mermaid `・`$$…$$`（数式）も変換する。
   - ZIP 内の画像・添付ファイルはアップロードし、ファイル間のリンクはページへのリンクに、`.excalidraw` へのリンクはホワイトボードに戻す。

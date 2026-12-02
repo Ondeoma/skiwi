@@ -10,7 +10,8 @@ const PRESETS: Record<number, { label: string; layout: string | null }[]> = {
   3: [{ label: '1 : 1 : 1', layout: null }, { label: '1 : 2 : 1', layout: '1,2,1' }, { label: '2 : 1 : 1', layout: '2,1,1' }, { label: '1 : 1 : 2', layout: '1,1,2' }],
   4: [{ label: '均等', layout: null }, { label: '1 : 2 : 2 : 1', layout: '1,2,2,1' }],
 }
-const COUNTS = Array.from({ length: MAX_COLUMNS - MIN_COLUMNS + 1 }, (_, i) => i + MIN_COLUMNS)
+/** 選べる列数. Columns.ts と互いに import し合うので、読み込みの順番によらないよう使うときに作る */
+const counts = () => Array.from({ length: MAX_COLUMNS - MIN_COLUMNS + 1 }, (_, i) => i + MIN_COLUMNS)
 
 /** 段組み: 編集中は上に列数・幅の比の操作を出す（移動は「⠿ 段組み」のつまみでだけ） */
 export const ColumnsView = domNodeView((c) => {
@@ -45,7 +46,7 @@ export const ColumnsView = domNodeView((c) => {
     if (editable) {
       const n = count()
       const current = (c.node().attrs.layout as string | null) ?? null
-      const select = h('select', { 'data-testid': 'columns-count', onchange: () => setCount(Number(select.value)) }, COUNTS.map((k) => h('option', { value: String(k) }, String(k))))
+      const select = h('select', { 'data-testid': 'columns-count', onchange: () => setCount(Number(select.value)) }, counts().map((k) => h('option', { value: String(k) }, String(k))))
       select.value = String(n)
       setChildren(bar,
         h('span', { class: 'cb-handle', 'data-drag-handle': '', draggable: 'true', title: 'ここをドラッグするとブロックを移動できます' }, '⠿ 段組み'),

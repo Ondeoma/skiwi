@@ -1,6 +1,6 @@
 import { expect, test, type Browser } from '@playwright/test'
 import { strToU8, zipSync } from 'fflate'
-import { api, cleanup, editorRun, makeUser, nodes, open as openAs, waitContent, type TestUser } from './helpers'
+import { api, cleanup, editorRun, makeUser, nodes, open as openAs, psql, waitContent, type TestUser } from './helpers'
 
 /** ブロックのつまみとメニュー・文字色・トグル見出し・全幅・パンくず・キャプション・絵文字・ブロックへのリンク・リンクの展開・
  *  データベース（ビュー・数式・自動の列・集計・グループ・サブ項目・ページ内・フォーム）・Notion／Confluence／Word の取り込み */
@@ -272,17 +272,35 @@ test('取り込み: Notion・Confluence・Word', async ({ browser }) => {
   expect(JSON.stringify(await contentOf(manual.id))).toContain(prep.id) // 中のリンクはページへのリンクに
 
   // Confluence: index.html の階層で並べ、本文だけを取り込む
-  const cpage = (title: string, body: string) => strToU8(`<html><head><title>SPACE : ${title}</title></head><body><div id="breadcrumb-section">パンくず</div><h1 id="title-heading"><span id="title-text">SPACE : ${title}</span></h1><div id="main-content" class="skiwi-content">${body}</div><div id="footer">フッター</div></body></html>`)
+  const cpage = (title: string, body: string, after = '') => strToU8(`<html><head><title>SPACE : ${title}</title></head><body><div id="breadcrumb-section">パンくず</div><h1 id="title-heading"><span id="title-text">SPACE : ${title}</span></h1><div id="main-content" class="skiwi-content">${body}</div>${after}<div id="footer">フッター</div></body></html>`)
+  // 本文の外の「添付ファイル」の欄（添付 ID のファイル名で書き出される）. 添付の ZIP は開かずに添付ファイルにする
+  const attachments = '<div class="pageSection group"><div class="pageSectionHeader"><h2 id="attachments" class="pageSectionTitle">Attachments:</h2></div><div class="greybox" align="left">'
+    + '<a href="attachments/200/301.zip">env.devcontainer.zip</a> (application/zip)<br/>'
+    + '<a href="attachments/200/302.yml">db.docker-compose.yml</a> (application/octet-stream)<br/>'
+    + '<a href="attachments/200/303">構成図</a> (application/vnd.jgraph.mxfile)<br/></div></div>'
   await importZip('confluence.zip', {
     'SPACE/index.html': strToU8('<html><body><div id="main-content"><div class="pageSection"><ul><li><a href="Home_100.html">ホーム</a><ul><li><a href="Child_200.html">子ページ</a></li></ul></li></ul></div></div><p>Confluence</p></body></html>'),
     'SPACE/Home_100.html': cpage('ホーム', '<p>ようこそ</p><p><a href="Child_200.html">子ページへ</a></p>'),
-    'SPACE/Child_200.html': cpage('子ページ', '<p>子の本文</p>'),
+    'SPACE/Child_200.html': cpage('子ページ', '<p>子の本文</p><p><a href="attachments/200/302.yml">db.docker-compose.yml</a></p>', attachments),
+    'SPACE/attachments/200/301.zip': zipSync({ 'README.md': strToU8('# 中の説明\n') }),
+    'SPACE/attachments/200/302.yml': strToU8('services: {}\n'),
+    'SPACE/attachments/200/303': strToU8('<mxfile/>'),
   })
   const after = await api(owner, 'GET', `/api/workspaces/${ws.id}/pages`)
   const home = after.find((x: any) => x.title === 'ホーム'), child = after.find((x: any) => x.title === '子ページ')
   expect(child.parentId).toBe(home.id)
   const homeText = (await api(owner, 'GET', `/api/pages/${home.id}/content`)).text
   expect(homeText).toContain('ようこそ')
+  expect(after.map((x: any) => x.title)).not.toContain('中の説明') // 添付の ZIP は開かない
+  const childText = (await api(owner, 'GET', `/api/pages/${child.id}/content`)).text as string
+  expect(childText).toContain('添付ファイル')
+  expect(childText).toContain('env.devcontainer.zip')
+  expect(childText).not.toContain('構成図') // 拡張子のない添付（draw.io の図のデータ）は一覧に出さない
+  expect(childText.match(/db\.docker-compose\.yml/g)).toHaveLength(1) // 本文から使っている添付は一覧に重ねない
+  expect(JSON.stringify(await contentOf(child.id)).match(/\/api\/attachments\//g)).toHaveLength(2)
+  // 添付は元の名前で上げる（書き出しのファイル名は「添付ID.拡張子」）
+  expect(psql(`select string_agg(filename || ' ' || content_type, ',' order by filename) from attachment where page_id = '${child.id}'`).trim())
+    .toBe('db.docker-compose.yml application/octet-stream,env.devcontainer.zip application/zip')
   expect(homeText).not.toContain('フッター')
 
   // Word（Google ドキュメントの .docx 書き出し）

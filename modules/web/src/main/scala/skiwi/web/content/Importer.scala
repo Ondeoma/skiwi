@@ -31,6 +31,8 @@ object Importer {
     "webp" -> "image/webp",
     "avif" -> "image/avif"
   )
+  /** 書き出しの添付ファイルの置き場（Confluence: attachments/ページID/添付ID.拡張子） */
+  private val AttachmentDir = "(^|/)attachments/".r
   private val MaxFiles = 500
   private val MaxTotal = 100 * 1024 * 1024
 
@@ -166,8 +168,8 @@ object Importer {
         if (total > MaxTotal) Future.failed(new Exception("合計 100MB までです"))
         else {
           val ext = if (path.contains(".")) path.split("\\.", -1).last.toLowerCase else path.toLowerCase
-          if (ext == "zip" && depth < 2) {
-            // Notion の書き出しは ZIP の中に ZIP が入っていることがある
+          // Notion の書き出しは ZIP の中に ZIP が入っていることがある. 書き出しの attachments/ の下の ZIP は、添付ファイルなので開かない
+          if (ext == "zip" && depth < 2 && !(depth > 0 && AttachmentDir.findFirstIn(path).isDefined)) {
             Io.unzip(data).flatMap(es =>
               sequentially(es.filterNot(_._1.endsWith("/")))((p, d) => add(p, d, depth + 1))
             )
@@ -179,6 +181,7 @@ object Importer {
             val mime = ImageExt.getOrElse(
               ext,
               if (ext == "pdf") "application/pdf"
+              else if (ext == "zip") "application/zip"
               else if (ext == "excalidraw") "application/json" else "application/octet-stream"
             )
             images(path) = Bin(data, mime)
@@ -216,14 +219,31 @@ object Importer {
         || "(?i)Confluence".r.findFirstIn(e.text.take(3000)).isDefined
     ) && texts.exists(hasMain)
 
-  /** Confluence のページ: タイトルと本文（#main-content）だけにする */
+  /**
+   * Confluence のページ: タイトルと本文（#main-content）だけにする.
+   * 本文の外の「添付ファイル」の欄にあり、本文から使っていない添付は、末尾に「添付ファイル」の一覧として足す（取り込みでアップロードする）
+   */
   private def cleanConfluence(html: String): String = {
     val doc = parse(html)
     var title = first(doc, "#title-text").map(text).getOrElse(JsLike.trim(doc.title))
     title = "^.*?\\s:\\s".r.replaceFirstIn(title, "") // 「スペース名 : ページ名」
     val main = first(doc, "#main-content").getOrElse(doc.body)
     all(main, ".confluence-information-macro-icon, .expand-control-icon, script, style").foreach(remove)
-    s"<h1>${title.replace("<", "&lt;")}</h1>${main.innerHTML}"
+    val used = (all(main, "img[src]").map(attr(_, "src")) ++ all(main, "a[href]").map(attr(_, "href"))).toSet
+    // 拡張子のないもの（draw.io の図のデータ。本文の図から使う）は除く
+    def isFile(h: String) = AttachmentDir.findFirstIn(h).isDefined && !h.matches("(?i)^[a-z]+:.*") &&
+      h.split("[?#]", -1)(0).split("/", -1).last.contains(".")
+    val extra =
+      if (main eq doc.body) Nil
+      else all(doc, "a[href]").filter(a => !main.contains(a)).map(a => attr(a, "href") -> text(a))
+        .filter((h, _) => isFile(h) && !used(h))
+        .distinctBy(_._1)
+    val esc = (s: String) => s.replace("&", "&amp;").replace("<", "&lt;").replace("\"", "&quot;")
+    val list =
+      if (extra.isEmpty) ""
+      else extra.map((h, t) => s"""<li><a href="${esc(h)}">${esc(if (t.nonEmpty) t else h)}</a></li>""")
+        .mkString("<h2>添付ファイル</h2><ul>", "", "</ul>")
+    s"<h1>${esc(title)}</h1>${main.innerHTML}$list"
   }
 
   /** Confluence の index.html の入れ子のリストから、ページの親子（ファイル → 親のファイル）を読む */
@@ -516,8 +536,12 @@ object Importer {
                   labels <- Drawio.labelsOf(xml)
                 } yield replaceWith(linkHost(a), drawioFigure(doc, None, Some(att.url), title, labels))
               case None =>
-                // そのほかの添付ファイル
-                val name = Some(path.split("/", -1).last).filter(_.nonEmpty).getOrElse("file")
+                // そのほかの添付ファイル. 名前は、リンクの文字が同じ拡張子のファイル名ならそれ（Confluence の添付は「添付ID.拡張子」で書き出される）
+                val base = Some(path.split("/", -1).last).filter(_.nonEmpty).getOrElse("file")
+                val label = text(a)
+                val ext = base.split("\\.", -1).drop(1).lastOption.map(_.toLowerCase)
+                val name =
+                  if (ext.nonEmpty && !label.contains("/") && label.toLowerCase.endsWith(s".${ext.get}")) label else base
                 upload(page, found.data, name, found.mime).map(att => a.setAttribute("href", att.url))
             }
           }
