@@ -273,7 +273,7 @@ object Main extends IOApp.Simple {
                 scim.fold(HttpRoutes.empty[IO])(_.routes)
             // MCP（/mcp）。ツールは REST API を同じトークンで内部から呼ぶ
             val backend = rest <+> new McpRoutes(rest, sess, cfg.publicUrl).routes
-            val all = cfg.staticDir.fold(backend)(d => backend <+> spa(d, shareR))
+            val all = cfg.staticDir.fold(backend)(d => backend <+> spa(d, shareR, sess.appNames))
             traced(Security.headers(cfg.publicUrl)(errors(Security.bodyLimit(Security.csrf(
               cfg.publicUrl,
               cfg.api.cookieName,
@@ -401,7 +401,7 @@ object Main extends IOApp.Simple {
   private val SandboxCsp =
     "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox allow-forms allow-top-navigation-by-user-activation"
 
-  private def spa(dir: String, shares: ShareRoutes): HttpRoutes[IO] = {
+  private def spa(dir: String, shares: ShareRoutes, names: Request[IO] => IO[Map[String, String]]): HttpRoutes[IO] = {
     val files = fileService[IO](FileService.Config(dir))
     def readIndex = fs2.io.file.Files[IO].readUtf8(Path(dir) / "index.html").compile.string
     def html(body: String) = Response[IO](Status.Ok).withEntity(body)(using EntityEncoder.stringEncoder)
@@ -423,14 +423,16 @@ object Main extends IOApp.Simple {
     }
     // index.html は毎回確認させる（更新後に古い画面が残らないように）。/assets/ はファイル名に内容のハッシュが入るので長期キャッシュ
     HttpRoutes[IO] { req =>
-      val cc =
-        if req.pathInfo.renderString.startsWith("/assets/") then "public, max-age=31536000, immutable" else "no-cache"
       // index.html は（/ と /index.html も）CSP を付ける処理を通す
       val path = req.pathInfo.renderString
+      val cc =
+        if path.startsWith("/assets/") then "public, max-age=31536000, immutable"
+        else if path == Spa.ManifestPath then "private, no-cache" // ログイン中の人の表示名で変わる
+        else "no-cache"
       // /sandbox.html: ゲスト向けの HTML を表示する枠（parts/SandboxedHtml）。別オリジン扱いにして、画面の Cookie・API に触れさせない
       val sandbox: List[Header.ToRaw] =
         if path == "/sandbox.html" then List("Content-Security-Policy" -> SandboxCsp) else Nil
-      (if path == "/" || path == "/index.html" then index else files <+> index).run(
+      (if path == "/" || path == "/index.html" then index else Spa.manifest(dir, names) <+> files <+> index).run(
         req
       ).map(_.putHeaders("Cache-Control" -> cc).putHeaders(sandbox*))
     }
