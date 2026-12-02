@@ -2,7 +2,7 @@
 import skiwi.web.AppNames
 import skiwi.web.Nav
 import skiwi.web.{Api, Store, Theme}
-import skiwi.web.parts.Avatar
+import skiwi.web.parts.{AccountSwitcher, Avatar}
 
 import scala.scalajs.concurrent.JSExecutionContext.Implicits.queue
 
@@ -73,6 +73,7 @@ def onThemeClick(e: org.scalajs.dom.Event): Unit = {
           <a role="menuitem" href="/admin/agents" data-testid="admin-agents" @click='Nav.link(event, "/admin/agents")'>🤖 エージェント</a>
         </template>
         <hr>
+        <AccountSwitcher />
         <button role="menuitem" data-testid="logout" @click="logout()">ログアウト</button>
       </div>
     </div>
