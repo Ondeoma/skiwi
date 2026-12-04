@@ -87,6 +87,11 @@ object Db {
 
   def icon(t: String): String = TypeIcon.getOrElse(t, "≡")
 
+  /** 選択肢を消したとき、その値を持つ項目がどうなるか（削除の確認に添える） */
+  def optionRemovedNote(p: DbProp): String =
+    if (p.tpe == "multi_select") "この選択肢は、付いている項目から外れます（ほかの選択肢は残ります）"
+    else "この値の項目は空になります"
+
   /** 集計（関連先の値）のしかた */
   val Fns: List[(String, String)] = List(
     "count" -> "件数",

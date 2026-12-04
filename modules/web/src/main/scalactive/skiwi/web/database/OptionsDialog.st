@@ -97,7 +97,7 @@ def save(s: State, props: Props): Unit = validate(s) match {
     val removed = s.rows.v.count(_.removed.v)
     val ok =
       if (removed == 0) Future.successful(true)
-      else Dialog.confirm(s"${removed}個の選択肢を削除します。その値の項目は空になります。保存しますか？", okLabel = "保存", danger = true)
+      else Dialog.confirm(s"${removed}個の選択肢を削除します。${Db.optionRemovedNote(props.prop)}。保存しますか？", okLabel = "保存", danger = true)
     ok.foreach { yes =>
       if (yes) {
         props.onSave(out)

@@ -528,7 +528,7 @@ def editOptions(s: State, p: DbProp): Unit = {
 def optsProp(s: State): Option[DbProp] = s.optsEdit.v.flatMap(propOf(s, _))
 
 def deleteOption(s: State, props: Props, p: DbProp, o: DbOption): Unit =
-  Dialog.confirm(s"選択肢「${o.name}」を削除しますか？（この値の項目は空になります）", okLabel = "削除", danger = true).foreach { ok =>
+  Dialog.confirm(s"選択肢「${o.name}」を削除しますか？（${Db.optionRemovedNote(p)}）", okLabel = "削除", danger = true).foreach { ok =>
     if (ok) patchProp(s, props, p.id, x => x.copy(options = Some(x.opts.filterNot(_.id == o.id))))
   }
 
