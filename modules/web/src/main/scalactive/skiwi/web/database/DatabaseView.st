@@ -50,6 +50,8 @@ final class State(props: Props) {
   val tlStart: RV[Double] = RV(Db.weekAgo())
   val month: RV[Double] = RV(Db.thisMonth())
   val formsOpen: RV[Boolean] = RV(false)
+  /** 選択肢をまとめて編集している列 */
+  val optsEdit: RV[Option[String]] = RV(None)
   /** 開いているセルの選択の一覧（複数選択・関連） */
   val pop: RV[Option[String]] = RV(None)
   val saver: DebouncedFn[() => Unit] = useDebounce[() => Unit](400)(_())
@@ -518,6 +520,13 @@ def renameOption(s: State, props: Props, p: DbProp, o: DbOption): Unit =
 def colorOption(s: State, props: Props, p: DbProp, o: DbOption, color: String): Unit =
   patchProp(s, props, p.id, x => x.copy(options = Some(x.opts.map(y => if (y.id == o.id) y.copy(color = color) else y))))
 
+def editOptions(s: State, p: DbProp): Unit = {
+  s.colMenu := None
+  s.optsEdit := Some(p.id)
+}
+
+def optsProp(s: State): Option[DbProp] = s.optsEdit.v.flatMap(propOf(s, _))
+
 def deleteOption(s: State, props: Props, p: DbProp, o: DbOption): Unit =
   Dialog.confirm(s"選択肢「${o.name}」を削除しますか？（この値の項目は空になります）", okLabel = "削除", danger = true).foreach { ok =>
     if (ok) patchProp(s, props, p.id, x => x.copy(options = Some(x.opts.filterNot(_.id == o.id))))
@@ -866,12 +875,15 @@ def convertBack(s: State, props: Props): Unit =
               <button class="ghost" title="削除" @click="deleteOption(s, props, cp, o)">×</button>
             </div>
             <button data-testid="db-option-add" @click="addOption(s, props, cp)">＋ 選択肢を追加</button>
+            <button data-testid="db-option-bulk" @click="editOptions(s, cp)">📝 まとめて編集（追加・変更・削除）</button>
           </template>
           <button class="danger" @click="deleteProp(s, props, cp)">🗑 列を削除</button>
         </div>
       </template>
     </template>
     <p v-else class="muted">読み込み中…</p>
+    <OptionsDialog v-for="op in optsProp(s).toList" :key="op.id" :prop="op"
+      :onSave="os => patchProp(s, props, op.id, _.copy(options = Some(os)))" :onClose="_ => s.optsEdit := None" />
     <FormsDialog v-if="s.formsOpen.v &amp;&amp; s.db.v.isDefined" :pageId="props.pageId" :dbProps="d(s).props" :onClose="_ => s.formsOpen := false" />
   </section>
 </template>
