@@ -207,20 +207,18 @@ def dateValue(props: Props): String = props.value match {
     <!-- テキスト・数値・URL -->
     <template v-else>
       <input v-if="s.editing" v-model="s.draft" v-focus.select class="inp" :type="inputType(props)" :inputmode="inputMode(props)" data-testid="db-input" @blur="commitText(s, props)" @keydown="onKey(s, props, event)">
-      <span v-else :class="txtClass(props)" :tabindex='if (props.editable) "0" else "-1"' data-testid="db-text" @click="startText(s, props)" @keydown="onTextKey(s, props, event)">
-        <a v-if='props.prop.`type` == "url" &amp;&amp; urlOk(props)' :href="raw(props)" target="_blank" rel="noopener" @click.stop="()">{{ raw(props) }}</a>
-        <template v-else>{{ raw(props) }}</template>
-      </span>
+      <!-- 改行を残して表示する（pre-wrap）ので、タグの間に空白や改行を入れない -->
+      <span v-else :class="txtClass(props)" :tabindex='if (props.editable) "0" else "-1"' data-testid="db-text" @click="startText(s, props)" @keydown="onTextKey(s, props, event)"><a v-if='props.prop.`type` == "url" &amp;&amp; urlOk(props)' :href="raw(props)" target="_blank" rel="noopener" @click.stop="()">{{ raw(props) }}</a><template v-else>{{ raw(props) }}</template></span>
     </template>
   </div>
 </template>
 
 <style scoped>
-.cell { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 3px; min-height: 26px; font-size: .85rem; }
-.txt { flex: 1; min-width: 2rem; min-height: 1.3em; cursor: text; white-space: pre-wrap; word-break: break-word; }
+.cell { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 3px; min-height: 24px; font-size: .85rem; line-height: 1.5; }
+.txt { flex: 1; min-width: 2rem; min-height: 1.5em; cursor: text; white-space: pre-wrap; word-break: break-word; }
 .ro .txt { cursor: default; }
 .txt.num { text-align: right; font-variant-numeric: tabular-nums; }
-.inp { flex: 1; min-width: 4rem; font: inherit; padding: 1px 4px; border: 1px solid var(--accent); border-radius: 4px; background: var(--bg); color: inherit; }
+.inp { flex: 1; min-width: 4rem; font: inherit; line-height: inherit; padding: 0 4px; margin: -1px -5px; border: 1px solid var(--accent); border-radius: 4px; background: var(--bg); color: inherit; }
 .sel { font: inherit; font-size: .8rem; border: 1px solid transparent; background: transparent; color: transparent; position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 .date { font: inherit; font-size: .8rem; border: 1px solid transparent; background: transparent; color: inherit; padding: 0; }
 .date:hover, .date:focus { border-color: var(--line); }

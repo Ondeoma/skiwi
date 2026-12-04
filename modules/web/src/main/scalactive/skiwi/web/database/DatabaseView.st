@@ -61,10 +61,29 @@ final class State(props: Props) {
     vs.find(v => activeId.v.contains(v.id)).orElse(vs.headOption)
   }
   val ctx: CRV[Ctx] = Computed.make(() => db.v.fold(Ctx(Nil, Map.empty, Map.empty))(d => Ctx(d.props, d.targets, d.users)))
-  /** セルの値（数式・集計を含む）の計算結果. 表示のたびに計算し直さないよう覚えておく（データベースが変わったら作り直す） */
-  val cache: CRV[mutable.Map[(String, String), Val]] = Computed.make { () =>
-    db.v
-    mutable.Map.empty
+  /**
+   * セルの値（数式・集計を含む）の計算結果. 表示のたびに計算し直さないよう覚えておく.
+   * データベースが変わったら捨てる. また、行を作り直す前に古い行のままセルを描き直すことがあるので、
+   * 計算に使った行を一緒に覚え、行が変わっていれば計算し直す（古い値を新しいデータベースの分として残さないように）
+   */
+  private var cacheOf: Option[Database] = None
+  private var cacheCtx: Ctx = Ctx(Nil, Map.empty, Map.empty)
+  private val cache = mutable.Map.empty[(String, String), (DbRow, Val)]
+  def cellValue(p: DbProp, r: DbRow): Val = {
+    val cur = db.v
+    if (!(cacheOf eq cur)) {
+      cache.clear()
+      cacheOf = cur
+      cacheCtx = cur.fold(Ctx(Nil, Map.empty, Map.empty))(d => Ctx(d.props, d.targets, d.users))
+    }
+    val k = (r.page.id, p.id)
+    cache.get(k) match {
+      case Some((row, v)) if row eq r => v
+      case _ =>
+        val v = Db.cellValue(p, Db.like(r), cacheCtx)
+        cache.update(k, (r, v))
+        v
+    }
   }
   val props_ : CRV[List[DbProp]] = Computed.make(() => db.v.fold(List.empty[DbProp])(_.props))
   val visibleProps: CRV[List[DbProp]] = Computed.make(() => props_.v.filterNot(p => view.v.exists(_.hiddenList.contains(p.id))))
@@ -289,8 +308,7 @@ def importCsv(s: State, props: Props): Unit = run(for {
 
 // ---------------------------------------------------------------- 表示する項目
 
-def cellVal(s: State, p: DbProp, r: DbRow): Val =
-  s.cache.v.getOrElseUpdate((r.page.id, p.id), Db.cellValue(p, Db.like(r), s.ctx.v))
+def cellVal(s: State, p: DbProp, r: DbRow): Val = s.cellValue(p, r)
 
 def hasSubs(s: State, id: String): Boolean = s.parentIds.v(id)
 
@@ -905,9 +923,9 @@ tr.sub td { background: color-mix(in srgb, var(--side) 60%, transparent); }
 .frow select, .frow input { font: inherit; font-size: .8rem; padding: 1px 5px; border: 1px solid var(--line); border-radius: 5px; background: var(--bg); color: inherit; }
 .table-wrap { overflow-x: auto; }
 .tbl { border-collapse: collapse; width: 100%; font-size: .85rem; }
-.tbl th, .tbl td { border: 1px solid var(--line); padding: 2px 6px; vertical-align: top; text-align: left; }
+.tbl th, .tbl td { border: 1px solid var(--line); padding: 4px 8px; vertical-align: top; text-align: left; line-height: 1.5; }
 .tbl th { font-weight: 500; color: var(--muted); background: var(--side); white-space: nowrap; }
-.th { border: none; background: none; padding: 2px 0; color: inherit; font-size: .8rem; }
+.th { border: none; background: none; padding: 0; color: inherit; font-size: .8rem; }
 .title-col { min-width: 12rem; }
 .tbl td.t-text { min-width: 10rem; }
 .tbl td.t-person, .tbl td.t-multi_select { min-width: 8rem; }
