@@ -1,5 +1,5 @@
 <script lang="scala">
-import skiwi.web.parts.{Combo, PageIcon}
+import skiwi.web.parts.{Combo, Loading, PageIcon}
 import org.scalajs.dom
 import skiwi.web.{Dialog, Nav, Opt, Prefs, Store, Ui}
 import skiwi.web.dialogs.*
@@ -88,6 +88,9 @@ def load(wid: String): Unit = {
   val ready = if (Store.me.v.isEmpty) Store.init() else Future.successful(())
   ready.flatMap(_ => Store.select(wid)).recover { case e => dom.console.error(e.getMessage) }
 }
+
+/** 開いているワークスペースのページを読み込み終えたか（それまでは「ページがありません」などを出さない） */
+def pagesLoaded(s: State): Boolean = Store.pagesOf.v.contains(s.wid.v)
 
 def canEditWs: Boolean = Store.current.exists(_.role == "edit")
 
@@ -406,8 +409,11 @@ def favItemClass(p: Page): String = if (WsRoute.isActive(pageHref(p))) "fav-item
                 </a>
               </template>
             </section>
-            <PageTree :nodes="Store.treeOf(Store.pages.v)" :wid="s.wid.v" :depth="0" />
-            <p v-if="Store.pages.v.isEmpty" class="muted">ページがありません</p>
+            <Loading v-if="!pagesLoaded(s)" />
+            <template v-else>
+              <PageTree :nodes="Store.treeOf(Store.pages.v)" :wid="s.wid.v" :depth="0" />
+              <p v-if="Store.pages.v.isEmpty" class="muted">ページがありません</p>
+            </template>
           </nav>
           <nav v-else-if='Store.sidePanel.v == "recent"' class="tree"><RecentPanel :wid="s.wid.v" /></nav>
           <nav v-else-if='Store.sidePanel.v == "tasks"' class="tree"><TasksPanel :wid="s.wid.v" /></nav>
@@ -437,7 +443,8 @@ def favItemClass(p: Page): String = if (WsRoute.isActive(pageHref(p))) "fav-item
         <template v-for="k in s.page.v" :key="k._2">
           <PageView :wid="k._1" :pid="k._2" />
         </template>
-        <p v-if="s.page.v.isEmpty" class="muted" style="padding: 3rem">左のツリーからページを選択してください。</p>
+        <Loading v-if="s.page.v.isEmpty && !pagesLoaded(s)" :full="true" />
+        <p v-else-if="s.page.v.isEmpty" class="muted" style="padding: 3rem">左のツリーからページを選択してください。</p>
       </section>
     </div>
   </div>

@@ -20,6 +20,9 @@ object Store {
   val currentId: RV[Option[String]] = RV(None)
   val pages: RV[List[Page]] = RV(Nil)
 
+  /** pages を読み込み終えたワークスペース（読み込み中は「ページがありません」を出さないために使う） */
+  val pagesOf: RV[Option[String]] = RV(None)
+
   /** サイドバーの表示: tree（ページツリー）/ recent / labels / tasks. labelFilter はラベルで絞り込み中のラベル */
   val sidePanel: RV[String] = RV("tree")
   val labelFilter: RV[Option[String]] = RV(None)
@@ -108,16 +111,22 @@ object Store {
 
   def select(id: String): Future[Unit] = {
     currentId := Some(id)
-    Api.pages(id).map(ps => if (currentId.v.contains(id)) pages := ps)
+    loadPages(id)
   }
 
   def reloadPages(): Future[Unit] = {
     if (favoritePages.v.nonEmpty) loadFavoritePages()
-    currentId.v match {
-      case Some(id) => Api.pages(id).map(ps => if (currentId.v.contains(id)) pages := ps)
-      case None => Future.successful(())
-    }
+    currentId.v.fold(Future.successful(()))(loadPages)
   }
+
+  /** ワークスペースのページを読む（読み込みの途中で別のワークスペースへ移ったら捨てる） */
+  private def loadPages(id: String): Future[Unit] =
+    Api.pages(id).map { ps =>
+      if (currentId.v.contains(id)) {
+        pages := ps
+        pagesOf := Some(id)
+      }
+    }
 
   def reloadWorkspaces(): Future[Unit] = Api.workspaces().map(workspaces := _)
 
