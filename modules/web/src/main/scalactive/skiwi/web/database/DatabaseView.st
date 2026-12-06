@@ -507,30 +507,12 @@ def hideProp(s: State, props: Props, p: DbProp): Unit = {
 
 def showProp(s: State, props: Props, p: DbProp): Unit = patchView(s, props, v => v.copy(hidden = Some(v.hiddenList.filterNot(_ == p.id))))
 
-def addOption(s: State, props: Props, p: DbProp): Unit =
-  trimmed(Dialog.prompt("選択肢の名前", "", okLabel = "追加")).foreach(_.foreach { n =>
-    patchProp(s, props, p.id, x => x.copy(options = Some(x.opts :+ DbOption(Db.newId(), n, Db.Colors(x.opts.size % Db.Colors.size)))))
-  })
-
-def renameOption(s: State, props: Props, p: DbProp, o: DbOption): Unit =
-  trimmed(Dialog.prompt("選択肢の名前", o.name, okLabel = "変更")).foreach(_.foreach { n =>
-    patchProp(s, props, p.id, x => x.copy(options = Some(x.opts.map(y => if (y.id == o.id) y.copy(name = n) else y))))
-  })
-
-def colorOption(s: State, props: Props, p: DbProp, o: DbOption, color: String): Unit =
-  patchProp(s, props, p.id, x => x.copy(options = Some(x.opts.map(y => if (y.id == o.id) y.copy(color = color) else y))))
-
 def editOptions(s: State, p: DbProp): Unit = {
   s.colMenu := None
   s.optsEdit := Some(p.id)
 }
 
 def optsProp(s: State): Option[DbProp] = s.optsEdit.v.flatMap(propOf(s, _))
-
-def deleteOption(s: State, props: Props, p: DbProp, o: DbOption): Unit =
-  Dialog.confirm(s"選択肢「${o.name}」を削除しますか？（${Db.optionRemovedNote(p)}）", okLabel = "削除", danger = true).foreach { ok =>
-    if (ok) patchProp(s, props, p.id, x => x.copy(options = Some(x.opts.filterNot(_.id == o.id))))
-  }
 
 // ---------------------------------------------------------------- 絞り込み・並べ替え
 
@@ -867,15 +849,11 @@ def convertBack(s: State, props: Props): Unit =
           <div v-if='cp.tpe == "formula"' class="cm-sub mono">{{ cp.expr.getOrElse("") }}</div>
           <template v-if='cp.tpe == "select" || cp.tpe == "multi_select"'>
             <div class="cm-sub">選択肢</div>
-            <div v-for="o in cp.opts" :key="o.id" class="opt">
-              <span :class="tagClass(Some(o.color))" @click="renameOption(s, props, cp, o)">{{ o.name }}</span>
-              <select title="色" @change="colorOption(s, props, cp, o, Dom.value(event))">
-                <option v-for="c in Db.Colors" :key="c" :value="c" :selected="c == o.color">{{ Db.ColorLabel(c) }}</option>
-              </select>
-              <button class="ghost" title="削除" @click="deleteOption(s, props, cp, o)">×</button>
+            <div class="opts" title="クリックで編集" @click="editOptions(s, cp)">
+              <span v-for="o in cp.opts" :key="o.id" :class="tagClass(Some(o.color))">{{ o.name }}</span>
+              <span v-if="cp.opts.isEmpty" class="muted small">まだありません</span>
             </div>
-            <button data-testid="db-option-add" @click="addOption(s, props, cp)">＋ 選択肢を追加</button>
-            <button data-testid="db-option-bulk" @click="editOptions(s, cp)">📝 まとめて編集（追加・変更・削除）</button>
+            <button data-testid="db-option-bulk" @click="editOptions(s, cp)">📝 選択肢を編集（まとめて追加・変更・削除）</button>
           </template>
           <button class="danger" @click="deleteProp(s, props, cp)">🗑 列を削除</button>
         </div>
@@ -956,9 +934,7 @@ tr.sub td { background: color-mix(in srgb, var(--side) 60%, transparent); }
 .colmenu > button:hover { background: var(--hover); }
 .cm-head { padding: 4px 8px; font-weight: 600; }
 .cm-sub { padding: 4px 8px 0; color: var(--muted); font-size: .75rem; border-top: 1px solid var(--line); margin-top: 3px; }
-.opt { display: flex; align-items: center; gap: 4px; padding: 2px 8px; }
-.opt .tag { flex: 1; cursor: pointer; }
-.opt select { font-size: .75rem; }
+.opts { display: flex; flex-wrap: wrap; gap: 4px; padding: 2px 8px 4px; cursor: pointer; }
 .danger:hover { color: var(--danger); }
 .tag { display: inline-block; padding: 0 7px; border-radius: 4px; font-size: .78rem; line-height: 1.6; }
 .small { font-size: .76rem; }
