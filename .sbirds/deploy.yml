@@ -8,4 +8,5 @@ preview:
   s3: true
   env:
     DEV_LOGIN: "true"
+    ADMIN_GROUPS: "skiwi-admins"
     APP_SECRET: "${random}"
