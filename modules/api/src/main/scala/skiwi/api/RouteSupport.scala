@@ -8,8 +8,10 @@ import org.http4s.circe.CirceEntityCodec.*
 import skiwi.core.*
 import sbirds.http.Errors
 import sbirds.shared.AppError
+import sbirds.db.SharedCounter
 
 import java.util.Base64
+import scala.concurrent.duration.*
 
 /** JSON として読めなければ null。 */
 def parseOrNull(s: String): Json = io.circe.parser.parse(s).getOrElse(Json.Null)
@@ -71,14 +73,12 @@ def jsonDepthOver(root: Json, limit: Int): Boolean = {
   over
 }
 
-/** 1分あたりの回数をキーごとに制限する。上限内なら記録して true。 */
-def perMinute[K](rate: Ref[IO, Map[K, List[Long]]], key: K, limit: Int): IO[Boolean] =
-  IO.realTime.map(_.toMillis).flatMap { now =>
-    rate.modify { m =>
-      val recent = m.getOrElse(key, Nil).filter(_ > now - 60000)
-      if recent.size >= limit then (m.updated(key, recent), false) else (m.updated(key, now :: recent), true)
-    }
-  }
+/**
+ * 1分あたりの回数をキーごとに制限する（1 回数えて、上限内なら true）。回数は全ノードで共有する（表 rate_counter.
+ * ノードのメモリで数えると、複数台の構成で上限がノードの数だけ増える）。
+ */
+def perMinute(counter: SharedCounter, key: String, limit: Int): IO[Boolean] =
+  counter.hit(key, 1.minute).map(_ <= limit)
 
 /** 親ページ（なければワークスペース直下）に子を作れない理由。 */
 enum EditUnderError {

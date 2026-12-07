@@ -122,6 +122,8 @@ object Main extends IOApp.Simple {
         cluster = cfg.cluster.map(c => new ClusterManager(c, new ClusterStore(xa)))
         // 定期処理を複数台のうち1ノードだけで動かすリース（ノードの名前は NODE_ID か、ホスト名と乱数）
         lock = new JobLock(xa, cluster.fold(sbirds.http.Env.nodeId)(_.self))
+        // フォーム・受信の Webhook・公開リンクのパスワードの回数の制限（全ノードで共有）
+        counter = new SharedCounter(xa)
         wsc <- cluster.traverse(_ => sbirds.http.JdkWebSocket.client()) // 担当ノードへの転送用（クラスタ構成のときだけ）
         mentions = new Mentions(store, ops, sess)
         collab = new Collab(
@@ -166,6 +168,7 @@ object Main extends IOApp.Simple {
           attach,
           sess,
           audit,
+          counter,
           cfg.api.publicSharing,
           cfg.publicUrl,
           Some(hooks)
@@ -191,9 +194,7 @@ object Main extends IOApp.Simple {
           new PageCopyRoutes(store, attachSt, blobs, new AccessRequestStore(xa), ops, sess, audit, collab.accessChanged)
         commentSt = new CommentStore(xa)
         commentR = new CommentRoutes(store, commentSt, ops, sess, audit, mentions, Some(hooks))
-        inRate <- Resource.eval(Ref.of[IO, Map[java.util.UUID, List[Long]]](Map.empty))
-        formRate <- Resource.eval(Ref.of[IO, Map[java.util.UUID, List[Long]]](Map.empty))
-        formR = new FormRoutes(store, dbSt, sess, audit, cfg.publicUrl, formRate, Some(hooks), Some(autos))
+        formR = new FormRoutes(store, dbSt, sess, audit, cfg.publicUrl, counter, Some(hooks), Some(autos))
         unfurlCache <- Resource.eval(Ref.of[IO, Map[String, (Long, UnfurlDto)]](Map.empty))
         unfurlR = new UnfurlRoutes(sess, unfurlHttp, unfurlCache)
         integCache <-
@@ -224,7 +225,7 @@ object Main extends IOApp.Simple {
           Some(mentions),
           Some(hooks),
           Some(autos),
-          inRate
+          counter
         )
         lockR = new LockRoutes(store, sess, audit, collab.accessChanged)
         backupSt = new BackupStore(xa)
@@ -234,7 +235,7 @@ object Main extends IOApp.Simple {
         scim = cfg.scimToken.map(t => new ScimRoutes(new ScimStore(xa), t, audit, collab.accessChanged, cfg.publicUrl))
         // 定期処理（停止時にキャンセルする）
         loops = List[IO[Unit]](
-          purgeLoop(store, lock),
+          purgeLoop(store, counter, lock),
           notificationPurgeLoop(ops, lock),
           trash.purgeLoop(lock.exclusive("trash-purge", 50.minutes)),
           taskDueLoop(ops, cfg.taskTimezone, lock),
@@ -450,11 +451,13 @@ object Main extends IOApp.Simple {
       ops.purgeNotifications().void
     ))
 
-  /** 期限切れセッションを定期的に削除する（基準の時刻は毎回取り直す. 1ノードだけが動く） */
-  private def purgeLoop(store: Store, lock: JobLock): IO[Unit] =
+  /** 期限切れセッションと、窓の過ぎた回数の制限の行を定期的に削除する（基準の時刻は毎回取り直す. 1ノードだけが動く） */
+  private def purgeLoop(store: Store, counter: SharedCounter, lock: JobLock): IO[Unit] =
     Periodic.run(
       10.minutes,
       10.minutes,
       ErrorCode.SessionPurgeFailed
-    )(lock.exclusive("session-purge", 9.minutes)(IO.realTimeInstant.flatMap(store.purgeExpiredSessions).void))
+    )(lock.exclusive("session-purge", 9.minutes)(
+      IO.realTimeInstant.flatMap(store.purgeExpiredSessions).void *> counter.purge.void
+    ))
 }

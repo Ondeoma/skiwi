@@ -11,11 +11,13 @@ import org.http4s.circe.CirceEntityCodec.*
 import org.http4s.headers.`Content-Type`
 import org.typelevel.ci.CIString
 import sbirds.auth.Crypto
+import sbirds.db.SharedCounter
 import skiwi.core.*
 import skiwi.db.{AttachmentStore, DocStore, PageShare, ShareStore, ShareUpdate, SharedPage, Store}
 
 import java.time.Instant
 import java.util.UUID
+import scala.concurrent.duration.*
 
 /** mode: live（編集中の内容をそのまま公開）| pinned（公開した時点の内容）。pendingChanges: 公開版に未反映の変更がある（pinned のときのみ） */
 final case class PublicShareDto(token: String,
@@ -124,6 +126,7 @@ final class ShareRoutes(protected val store: Store,
                         files: AttachmentRoutes,
                         protected val sessions: SessionAuth,
                         audit: Audit,
+                        attempts: SharedCounter,
                         enabled: Boolean = true,
                         publicUrl: String = "",
                         webhooks: Option[WebhookService] = None) extends PageRouteSupport {
@@ -508,20 +511,13 @@ final class ShareRoutes(protected val store: Store,
     )
 
   /**
-   * 総当たり対策: 10分間に、リンク×接続元ごとに10回、リンクごとに合わせて100回まで.
-   * 接続元ごとに数えるので、第三者が間違ったパスワードを送り続けても、ほかの人は解錠できる
+   * 総当たり対策: 10分間に、リンク×接続元ごとに10回、リンクごとに合わせて100回まで（回数は全ノードで共有する）.
+   * 接続元ごとに数え、接続元の上限を超えた試行はリンクの回数に数えないので、第三者が間違ったパスワードを送り続けても、ほかの人は解錠できる
    */
-  private val attempts = Ref.unsafe[IO, Map[String, (Int, Instant)]](Map.empty)
-  private def allowAttempt(token: String, client: String): IO[Boolean] = IO.realTimeInstant.flatMap { now =>
-    attempts.modify { m0 =>
-      val m = m0.filter(_._2._2.isAfter(now.minusSeconds(600)))
-      def count(k: String) = m.get(k).fold(0)(_._1)
-      def bump(mm: Map[String, (Int, Instant)], k: String) = mm + (k -> (count(k) + 1, m.get(k).fold(now)(_._2)))
-      val (perClient, perLink) = (s"$token|$client", token)
-      if count(perClient) >= 10 || count(perLink) >= 100 then (m, false)
-      else (bump(bump(m, perClient), perLink), true)
-    }
-  }
+  private def allowAttempt(token: String, client: String): IO[Boolean] =
+    attempts.hit(s"share-unlock:$token|$client", 10.minutes).flatMap(n =>
+      if n > 10 then IO.pure(false) else attempts.hit(s"share-unlock:$token", 10.minutes).map(_ <= 100)
+    )
   private def emitPublished(s: AuthSession, id: UUID, sh: PageShare, note: Option[String]): IO[Unit] =
     webhooks.traverse_(_.emit(
       "page.published",

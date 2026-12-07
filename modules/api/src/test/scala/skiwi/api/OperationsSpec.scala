@@ -35,7 +35,7 @@ class OperationsSpec extends DbSuite {
       for {
         _ <- Resource.eval(Database.migrate(c))
         xa <- Database.transactor(c)
-        rate <- Resource.eval(Ref.of[IO, Map[UUID, List[Long]]](Map.empty))
+        rate = new SharedCounter(xa)
       } yield {
         val store = new Store(xa)
         val ops = new OpsStore(xa)

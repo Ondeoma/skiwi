@@ -41,7 +41,7 @@ class FeaturesSpec extends DbSuite {
           (new ApiRoutes(store, docs, ops, sess, audit, IO.unit, Some(shares)).routes <+>
             new TrashRoutes(store, sess, audit, Some(blobs)).routes <+>
             new PageExtraRoutes(store, docs, ops, sess, audit).routes <+>
-            new ShareRoutes(store, shares, docs, attSt, attach, sess, audit).routes).orNotFound
+            new ShareRoutes(store, shares, docs, attSt, attach, sess, audit, new SharedCounter(xa)).routes).orNotFound
         Env(store, docs, ops, app)
       }
   }

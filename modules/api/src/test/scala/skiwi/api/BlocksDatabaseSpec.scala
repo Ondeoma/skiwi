@@ -30,7 +30,7 @@ class BlocksDatabaseSpec extends DbSuite {
       for {
         _ <- Resource.eval(Database.migrate(c))
         xa <- Database.transactor(c)
-        rate <- Resource.eval(Ref.of[IO, Map[UUID, List[Long]]](Map.empty))
+        rate = new SharedCounter(xa)
         cache <- Resource.eval(Ref.of[IO, Map[String, (Long, UnfurlDto)]](Map.empty))
         cache2 <- Resource.eval(Ref.of[IO, Map[String, (Long, UnfurlDto)]](Map.empty))
         guarded <- NetGuard.client(NetGuard.Policy.of(false))

@@ -42,7 +42,8 @@ class CssSpec extends DbSuite {
               attSt,
               new AttachmentRoutes(store, attSt, None, sess),
               sess,
-              audit
+              audit,
+              new SharedCounter(xa)
             ).routes).orNotFound
         Env(store, app)
       }

@@ -49,6 +49,7 @@ class PublishingSpec extends DbSuite {
           new AttachmentRoutes(store, attSt, Some(blobs), sess),
           sess,
           audit,
+          new SharedCounter(xa),
           true,
           "https://skiwi.example.com"
         )

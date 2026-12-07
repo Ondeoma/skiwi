@@ -7,6 +7,7 @@ import io.circe.syntax.*
 import org.http4s.*
 import org.http4s.circe.CirceEntityCodec.*
 import sbirds.auth.Crypto
+import sbirds.db.SharedCounter
 import skiwi.core.*
 import skiwi.db.{DatabaseStore, DbForm, Store}
 
@@ -84,7 +85,7 @@ final class FormRoutes(protected val store: Store,
                        protected val sessions: SessionAuth,
                        audit: Audit,
                        publicUrl: String,
-                       rate: Ref[IO, Map[UUID, List[Long]]],
+                       counter: SharedCounter,
                        webhooks: Option[WebhookService] = None,
                        automations: Option[Automations] = None) extends PageRouteSupport {
 
@@ -264,7 +265,7 @@ final class FormRoutes(protected val store: Store,
     then Some("説明が長すぎます（1000文字まで）")
     else None
 
-  private def allow(id: UUID): IO[Boolean] = perMinute(rate, id, PerMinute)
+  private def allow(id: UUID): IO[Boolean] = perMinute(counter, s"form:$id", PerMinute)
 
   private def submit(f: DbForm, respondent: Option[AuthSession], in: JsonObject): IO[Response[IO]] = {
     val fields = fieldsOf(f)

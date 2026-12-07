@@ -39,7 +39,8 @@ class ShareRoutesSpec extends DbSuite {
         val attach = new AttachmentRoutes(store, attSt, Some(new InMemoryBlobStore), sess)
         val shares = new ShareStore(xa)
         val audit = new Audit(ops)
-        def share(on: Boolean) = new ShareRoutes(store, shares, docs, attSt, attach, sess, audit, on)
+        def share(on: Boolean) =
+          new ShareRoutes(store, shares, docs, attSt, attach, sess, audit, new SharedCounter(xa), on)
         val api = new ApiRoutes(store, docs, ops, sess, audit, IO.unit, Some(shares))
         val small = new AttachmentRoutes(store, attSt, Some(new InMemoryBlobStore), sess, maxBytes = 1024)
         Env(

@@ -7,6 +7,7 @@ import io.circe.syntax.*
 import org.http4s.*
 import org.http4s.circe.CirceEntityCodec.*
 import sbirds.auth.Crypto
+import sbirds.db.SharedCounter
 import skiwi.core.*
 import skiwi.db.{CommentStore, DatabaseStore, DocStore, InboundHook, InboundStore, OpsStore, Store}
 
@@ -47,7 +48,7 @@ final class InboundRoutes(protected val store: Store,
                           mentions: Option[Mentions] = None,
                           webhooks: Option[WebhookService] = None,
                           automations: Option[Automations] = None,
-                          rate: Ref[IO, Map[UUID, List[Long]]]) extends PageRouteSupport {
+                          counter: SharedCounter) extends PageRouteSupport {
 
   val routes: HttpRoutes[IO] = HttpRoutes.of[IO] {
     // ------------------------------------------------------------ 受信（認証なし。URLのトークンで判断）
@@ -211,7 +212,7 @@ final class InboundRoutes(protected val store: Store,
 
   private def newToken = Crypto.randomToken(24)
 
-  private def allow(id: UUID): IO[Boolean] = perMinute(rate, id, PerMinute)
+  private def allow(id: UUID): IO[Boolean] = perMinute(counter, s"inbound:$id", PerMinute)
 
   // ---------------------------------------------------------------- 値の変換（列名・選択肢の名前も受け付ける）
   private def convert(props: Json, values: JsonObject): IO[Either[String, JsonObject]] = {
