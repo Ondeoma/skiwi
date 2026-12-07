@@ -31,6 +31,7 @@ object Importer {
     "webp" -> "image/webp",
     "avif" -> "image/avif"
   )
+
   /** 書き出しの添付ファイルの置き場（Confluence: attachments/ページID/添付ID.拡張子） */
   private val AttachmentDir = "(^|/)attachments/".r
   private val MaxFiles = 500
@@ -256,7 +257,9 @@ object Importer {
     val esc = (s: String) => s.replace("&", "&amp;").replace("<", "&lt;").replace("\"", "&quot;")
     val list =
       if (extra.isEmpty) ""
-      else extra.map((h, t) => s"""<li><a href="${esc(h)}">${esc(if (t.nonEmpty) t else h.split("/", -1).last)}</a></li>""")
+      else extra.map((h, t) =>
+        s"""<li><a href="${esc(h)}">${esc(if (t.nonEmpty) t else h.split("/", -1).last)}</a></li>"""
+      )
         .mkString("<h2>添付ファイル</h2><ul>", "", "</ul>")
     s"<h1>${esc(title)}</h1>${main.innerHTML}$list"
   }
@@ -308,7 +311,9 @@ object Importer {
         }
       }
       (
-        pages.map(e => Entry(s"${virtual(e.path, mutable.Set.empty)}.html", cleanConfluence(e.text, e.path, files), Some(e.path))),
+        pages.map(e =>
+          Entry(s"${virtual(e.path, mutable.Set.empty)}.html", cleanConfluence(e.text, e.path, files), Some(e.path))
+        ),
         Nil,
         Some("confluence")
       )
@@ -557,7 +562,8 @@ object Importer {
                 val label = text(a)
                 val ext = base.split("\\.", -1).drop(1).lastOption.map(_.toLowerCase)
                 val name =
-                  if (ext.nonEmpty && !label.contains("/") && label.toLowerCase.endsWith(s".${ext.get}")) label else base
+                  if (ext.nonEmpty && !label.contains("/") && label.toLowerCase.endsWith(s".${ext.get}")) label
+                  else base
                 upload(page, found.data, name, found.mime).map(att => a.setAttribute("href", att.url))
             }
           }

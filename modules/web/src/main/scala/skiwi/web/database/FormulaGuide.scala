@@ -64,10 +64,18 @@ object FormulaGuide {
       "日付",
       List(
         FormulaHint("today()・now()", "今日・今の日時", "today()"),
-        FormulaHint("dateBetween(日付1, 日付2, 単位)", "日付1 から 日付2 を引いた差（単位は下の表）", "dateBetween(prop(\"期限\"), today(), \"days\")"),
+        FormulaHint(
+          "dateBetween(日付1, 日付2, 単位)",
+          "日付1 から 日付2 を引いた差（単位は下の表）",
+          "dateBetween(prop(\"期限\"), today(), \"days\")"
+        ),
         FormulaHint("dateAdd(日付, 数, 単位)", "日付に足す（dateSubtract で引く）", "dateAdd(prop(\"開始日\"), 7, \"days\")"),
         FormulaHint("\"days\"  \"weeks\"  \"months\"  \"years\"  \"hours\"", "単位: 日・週・月・年・時間"),
-        FormulaHint("formatDate(日付, 形)", "日付を決まった形の文字にする。YYYY=年・MM=月・DD=日・HH=時・mm=分", "formatDate(prop(\"期限\"), \"YYYY年MM月DD日\")"),
+        FormulaHint(
+          "formatDate(日付, 形)",
+          "日付を決まった形の文字にする。YYYY=年・MM=月・DD=日・HH=時・mm=分",
+          "formatDate(prop(\"期限\"), \"YYYY年MM月DD日\")"
+        ),
         FormulaHint("year(日付)・month(日付)・day(日付)", "年・月・日の数", "month(prop(\"期限\"))"),
         FormulaHint("weekday(日付)", "曜日（「月」など）", "weekday(prop(\"期限\"))")
       )
