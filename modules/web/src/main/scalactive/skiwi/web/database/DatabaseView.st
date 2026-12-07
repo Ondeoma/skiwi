@@ -8,7 +8,7 @@ import skiwi.web.{Choice, Dialog, Prefs, Store}
 import skiwi.web.parts.HelpLink
 
 import scala.collection.mutable
-import scala.concurrent.Future
+import scala.concurrent.{Future, Promise}
 import scala.scalajs.concurrent.JSExecutionContext.Implicits.queue
 import scala.scalajs.js
 import scala.util.{Failure, Success}
@@ -52,6 +52,8 @@ final class State(props: Props) {
   val formsOpen: RV[Boolean] = RV(false)
   /** 選択肢をまとめて編集している列 */
   val optsEdit: RV[Option[String]] = RV(None)
+  /** 入力中の数式（今の式と、入力し終えたときに返す先） */
+  val formulaReq: RV[Option[(String, Promise[Option[String]])]] = RV(None)
   /** 開いているセルの選択の一覧（複数選択・関連） */
   val pop: RV[Option[String]] = RV(None)
   val saver: DebouncedFn[() => Unit] = useDebounce[() => Unit](400)(_())
@@ -414,6 +416,12 @@ def openCol(s: State, e: dom.Event, id: String): Unit = {
   s.colMenu := (if (s.colMenu.v.contains(id)) None else Some(id))
 }
 
+/** 右クリックでも同じメニューを開く（開いていれば開いたまま） */
+def openColMenu(s: State, e: dom.Event, id: String): Unit = if (canEdit(s)) {
+  e.preventDefault()
+  if (!s.colMenu.v.contains(id)) openCol(s, e, id)
+}
+
 def colProp(s: State): Option[DbProp] = s.colMenu.v.flatMap(id => s.props_.v.find(_.id == id))
 
 def colMenuStyle(s: State): String = s"left: ${s.colMenuAt.v._1}px; top: ${s.colMenuAt.v._2}px"
@@ -425,22 +433,24 @@ def setProps(s: State, props: Props, f: List[DbProp] => List[DbProp]): Unit = s.
 
 def patchProp(s: State, props: Props, id: String, f: DbProp => DbProp): Unit = setProps(s, props, _.map(p => if (p.id == id) f(p) else p))
 
-/** 数式を入力してもらう（正しく読めるまで聞き直す） */
-def askFormula(cur: String): Future[Option[String]] =
-  Dialog.prompt(s"数式\n${Formula.Help}", cur, okLabel = "設定", placeholder = "prop(\"金額\") * 1.1").flatMap {
-    case None => Future.successful(None)
-    case Some(r) =>
-      val v = r.trim
-      if (v.isEmpty) Future.successful(None)
-      else Formula.check(v) match {
-        case None => Future.successful(Some(v))
-        case Some(err) => Dialog.alert(s"数式を読めませんでした: $err").flatMap(_ => askFormula(v))
-      }
-  }
+/** 数式を入力してもらう（数式のダイアログを開き、設定かキャンセルまで待つ） */
+def askFormula(s: State, cur: String): Future[Option[String]] = {
+  val p = Promise[Option[String]]()
+  s.formulaReq.v.foreach(_._2.trySuccess(None))
+  s.formulaReq := Some((cur, p))
+  p.future
+}
+
+def endFormula(s: State, r: Option[String]): Unit = {
+  s.formulaReq.v.foreach(_._2.trySuccess(r))
+  s.formulaReq := None
+}
+
+def formulaReq(s: State): List[String] = s.formulaReq.v.map(_._1).toList
 
 /** 列の種類ごとに聞くこと（数式・ID の前の文字・関連先・集計のしかた） */
 def extra(s: State, props: Props, p: DbProp): Future[DbProp] = p.tpe match {
-  case "formula" => need(askFormula("")).map(ex => p.copy(expr = Some(ex)))
+  case "formula" => need(askFormula(s, "")).map(ex => p.copy(expr = Some(ex)))
   case "unique_id" =>
     need(Dialog.prompt("ID の前に付ける文字（任意。例: TASK → TASK-12）", "", okLabel = "追加")).map { pre =>
       if (pre.trim.nonEmpty) p.copy(prefix = Some(pre.trim.replaceAll("[^0-9A-Za-z_-]", "").take(12))) else p
@@ -475,7 +485,7 @@ def addProp(s: State, props: Props): Unit = if (s.db.v.isDefined) run(for {
 } yield setProps(s, props, _ :+ p))
 
 def editFormula(s: State, props: Props, p: DbProp): Unit =
-  askFormula(p.expr.getOrElse("")).foreach(_.foreach(ex => patchProp(s, props, p.id, _.copy(expr = Some(ex)))))
+  askFormula(s, p.expr.getOrElse("")).foreach(_.foreach(ex => patchProp(s, props, p.id, _.copy(expr = Some(ex)))))
 
 def renameProp(s: State, props: Props, p: DbProp): Unit =
   trimmed(Dialog.prompt("列の名前", p.name, okLabel = "変更")).foreach(_.foreach(n => patchProp(s, props, p.id, _.copy(name = n))))
@@ -718,7 +728,7 @@ def convertBack(s: State, props: Props): Unit =
             <tr>
               <th class="title-col">名前</th>
               <th v-for="p in s.visibleProps" :key="p.id" :class='"t-" + p.tpe'>
-                <button class="th" :disabled="!canEdit(s)" data-testid="db-col" @click="openCol(s, event, p.id)">{{ Db.icon(p.tpe) }} {{ p.name }}</button>
+                <button class="th" :disabled="!canEdit(s)" data-testid="db-col" @click="openCol(s, event, p.id)" @contextmenu="openColMenu(s, event, p.id)">{{ Db.icon(p.tpe) }} {{ p.name }}</button>
               </th>
               <th v-if="canEdit(s)" class="add-col"><button class="ghost" title="列を追加" data-testid="db-col-add" @click="addProp(s, props)">＋</button></th>
             </tr>
@@ -860,6 +870,8 @@ def convertBack(s: State, props: Props): Unit =
       </template>
     </template>
     <p v-else class="muted">読み込み中…</p>
+    <FormulaDialog v-for="ex in formulaReq(s)" :key="0" :expr="ex" :cols="d(s).props" :rows="s.rows.v" :ctx="s.ctx.v"
+      :onSave="r => endFormula(s, Some(r))" :onClose="_ => endFormula(s, None)" />
     <OptionsDialog v-for="op in optsProp(s).toList" :key="op.id" :prop="op"
       :onSave="os => patchProp(s, props, op.id, _.copy(options = Some(os)))" :onClose="_ => s.optsEdit := None" />
     <FormsDialog v-if="s.formsOpen.v &amp;&amp; s.db.v.isDefined" :pageId="props.pageId" :dbProps="d(s).props" :onClose="_ => s.formsOpen := false" />

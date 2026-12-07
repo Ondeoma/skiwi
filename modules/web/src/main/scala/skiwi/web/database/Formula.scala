@@ -455,13 +455,6 @@ object Formula {
       (a => toDate(arg(a, 0)).fold[Val](Null)(ms => Str("日月火水木金土" (new js.Date(ms).getDay().toInt).toString))),
   )
 
-  /** 使える関数（数式の入力画面の説明用） */
-  val Help: String =
-    """列の値: prop("列名")　演算: + - * / %　比較: == != > < >= <=　論理: && || !
-      |関数: if(条件, 真, 偽)・and・or・not・empty(値)・concat(…)・length・contains(文字, 部分)・replace・upper・lower・round(数, 桁)・floor・ceil・abs・min・max・sum・toNumber・format
-      |日付: today()・now()・dateBetween(日付1, 日付2, "days"|"weeks"|"months"|"years"|"hours")・dateAdd(日付, 数, 単位)・dateSubtract・formatDate(日付, "YYYY/MM/DD")・year・month・day・weekday
-      |例: prop("金額") * 1.1　／　if(prop("状態") == "完了", "✅", "")　／　dateBetween(prop("期限"), today(), "days")""".stripMargin
-
   private val cache = mutable.Map.empty[String, Either[String, Node]]
 
   private def message(e: Throwable): String = Option(e.getMessage).getOrElse(e.toString)
