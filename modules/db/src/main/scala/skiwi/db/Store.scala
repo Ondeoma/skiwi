@@ -7,6 +7,7 @@ import cats.syntax.all.*
 import doobie.*
 import doobie.implicits.*
 import doobie.postgres.implicits.*
+import sbirds.auth.IdpUser
 import skiwi.core.*
 import skiwi.db.Codecs.given
 import skiwi.db.SqlParts.*
@@ -83,6 +84,15 @@ final class Store(xa: Transactor[IO]) extends TxStore(xa) {
           on conflict (sub) do update set email = excluded.email, name = excluded.name, avatar_url = excluded.avatar_url
           returning id, sub, email, name""".query[User].unique
       )
+
+  /**
+   * まだログインしたことのない IdP の利用者を、ページ・ワークスペースの共有の相手として選べるよう先に登録する（すでにあれば何もしない）.
+   * ログイン（upsertUser）・SCIM（ScimStore.upsertUser）は同じ sub の行を更新する.
+   */
+  def preRegister(u: IdpUser): IO[Unit] = tx(
+    sql"""insert into app_user (sub, email, name) values (${u.sub}, ${u.email}, ${u.name})
+          on conflict (sub) do nothing""".update.run
+  ).void
 
   /** ログイン時にIdPのgroupsクレームでメンバーシップを置き換える（SCIM導入後はSCIMを正とする）。 */
   def syncGroups(userId: UUID, groupNames: List[String]): IO[Unit] = tx {

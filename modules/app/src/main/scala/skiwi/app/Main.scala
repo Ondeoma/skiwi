@@ -13,7 +13,7 @@ import org.http4s.ember.client.EmberClientBuilder
 import org.http4s.ember.server.EmberServerBuilder
 import org.http4s.server.staticcontent.*
 import skiwi.api.*
-import sbirds.auth.{OidcClient, OidcConfig}
+import sbirds.auth.{IdpDirectory, OidcClient, OidcConfig}
 import skiwi.collab.{ClusterManager, Collab, CollabConfig}
 import doobie.implicits.*
 import skiwi.db.{
@@ -180,7 +180,8 @@ object Main extends IOApp.Simple {
           Some(shareSt),
           Some(hooks),
           Some(dbSt),
-          Some(autos)
+          Some(autos),
+          new IdpDirectory(http, cfg.oidc)
         )
         opsR = new OpsRoutes(ops, sess, audit)
         trash = new TrashRoutes(store, sess, audit, blobs, cfg.trashRetentionDays.days, collab.accessChanged)

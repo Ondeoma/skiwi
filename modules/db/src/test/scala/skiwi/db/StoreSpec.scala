@@ -42,6 +42,23 @@ class StoreSpec extends DbSuite {
     } yield r.map(_._2).getOrElse(Nil).filter(g => names.contains(g.externalId))
   }
 
+  test("IdP の利用者を先に登録すると共有の候補に出て、ログインしたときに同じ利用者になる") {
+    withDb {
+      val sub = s"test:${UUID.randomUUID()}"
+      val name = s"先に登録${UUID.randomUUID().toString.take(8)}"
+      for {
+        _ <- store.preRegister(sbirds.auth.IdpUser(sub, name, Some("pre@example.com")))
+        _ <- store.preRegister(sbirds.auth.IdpUser(sub, "別の名前", None)) // すでにあれば何もしない
+        found <- Database.transactor(cfg.get).use(xa => new OpsStore(xa).searchDirectory(name))
+        _ = assertEquals(
+          found.map(e => (e.tpe, e.name, e.detail)),
+          List((PrincipalType.User, name, Some("pre@example.com")))
+        )
+        u <- store.upsertUser(sub, Some("pre@example.com"), name)
+      } yield assertEquals(u.id, found.head.id)
+    }
+  }
+
   test("sessions: create, find, expire") {
     withDb {
       for {

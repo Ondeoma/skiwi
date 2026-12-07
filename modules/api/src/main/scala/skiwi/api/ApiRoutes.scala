@@ -6,6 +6,7 @@ import io.circe.Json
 import io.circe.syntax.*
 import org.http4s.*
 import org.http4s.circe.CirceEntityCodec.*
+import sbirds.auth.IdpDirectory
 import skiwi.core.*
 import skiwi.db.{DocStore, OpsStore, PageAcl, ShareStore, Store}
 
@@ -24,7 +25,8 @@ final class ApiRoutes(protected val store: Store,
                       shares: Option[ShareStore] = None,
                       webhooks: Option[WebhookService] = None,
                       databases: Option[skiwi.db.DatabaseStore] = None,
-                      automations: Option[Automations] = None) extends PageRouteSupport {
+                      automations: Option[Automations] = None,
+                      idp: IdpDirectory = IdpDirectory.none) extends PageRouteSupport {
 
   val routes: HttpRoutes[IO] = HttpRoutes.of[IO] {
 
@@ -62,10 +64,12 @@ final class ApiRoutes(protected val store: Store,
 
   private def getDirectory(req: Request[IO]): IO[Response[IO]] =
     authed(req) { _ =>
-      val q = req.uri.query.params.getOrElse("q", "").trim
+      val q = req.uri.query.params.getOrElse("q", "").trim.take(100)
       if q.isEmpty then Ok(List.empty[DirectoryDto])
       else
-        ops.searchDirectory(q.take(100)).flatMap(es => Ok(es.map(e => DirectoryDto(e.tpe, e.id, e.name, e.detail))))
+        // IdP にいて、まだ skiwi にログインしたことのない人も候補に出す（先に登録して、ほかのユーザーと同じに扱う）
+        idp.preload(q)(store.preRegister) *>
+          ops.searchDirectory(q).flatMap(es => Ok(es.map(e => DirectoryDto(e.tpe, e.id, e.name, e.detail))))
     }
 
   private def getWorkspaces(req: Request[IO]): IO[Response[IO]] =
