@@ -1,5 +1,7 @@
 package skiwi.api
 
+import sbirds.storage.MemoryBlobStore
+
 import sbirds.db.*
 import cats.effect.*
 import cats.syntax.semigroupk.*
@@ -23,7 +25,7 @@ class PublishingSpec extends DbSuite {
                        docs: DocStore,
                        ops: OpsStore,
                        attSt: AttachmentStore,
-                       blobs: InMemoryBlobStore,
+                       blobs: MemoryBlobStore,
                        shares: ShareRoutes,
                        app: HttpApp[IO])
 
@@ -40,7 +42,7 @@ class PublishingSpec extends DbSuite {
         val sess = new SessionAuth(store, ops, apiCfg)
         val audit = new Audit(ops)
         val attSt = new AttachmentStore(xa)
-        val blobs = new InMemoryBlobStore
+        val blobs = new MemoryBlobStore
         val shareR = new ShareRoutes(
           store,
           new ShareStore(xa),

@@ -1,5 +1,7 @@
 package skiwi.api
 
+import sbirds.storage.MemoryBlobStore
+
 import sbirds.db.*
 import cats.effect.*
 import cats.syntax.all.*
@@ -26,7 +28,7 @@ class OperationsSpec extends DbSuite {
                        autos: Automations,
                        backups: BackupService,
                        backupSt: BackupStore,
-                       blobs: InMemoryBlobStore,
+                       blobs: MemoryBlobStore,
                        app: HttpApp[IO])
 
   private val res: Resource[IO, Env] = cfg match {
@@ -43,7 +45,7 @@ class OperationsSpec extends DbSuite {
         val sess = new SessionAuth(store, ops, apiCfg)
         val audit = new Audit(ops)
         val attSt = new AttachmentStore(xa)
-        val blobs = new InMemoryBlobStore
+        val blobs = new MemoryBlobStore
         val hookSt = new WebhookStore(xa)
         val dbSt = new DatabaseStore(xa)
         val autoSt = new AutomationStore(xa)

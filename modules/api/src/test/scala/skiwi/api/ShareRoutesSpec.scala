@@ -1,5 +1,7 @@
 package skiwi.api
 
+import sbirds.storage.MemoryBlobStore
+
 import sbirds.db.*
 import cats.effect.*
 import cats.syntax.semigroupk.*
@@ -36,13 +38,13 @@ class ShareRoutesSpec extends DbSuite {
         val sess = new SessionAuth(store, ops, apiCfg)
         val docs = new DocStore(xa)
         val attSt = new AttachmentStore(xa)
-        val attach = new AttachmentRoutes(store, attSt, Some(new InMemoryBlobStore), sess)
+        val attach = new AttachmentRoutes(store, attSt, Some(new MemoryBlobStore), sess)
         val shares = new ShareStore(xa)
         val audit = new Audit(ops)
         def share(on: Boolean) =
           new ShareRoutes(store, shares, docs, attSt, attach, sess, audit, new SharedCounter(xa), on)
         val api = new ApiRoutes(store, docs, ops, sess, audit, IO.unit, Some(shares))
-        val small = new AttachmentRoutes(store, attSt, Some(new InMemoryBlobStore), sess, maxBytes = 1024)
+        val small = new AttachmentRoutes(store, attSt, Some(new MemoryBlobStore), sess, maxBytes = 1024)
         Env(
           store,
           docs,

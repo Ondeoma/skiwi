@@ -1,5 +1,7 @@
 package skiwi.api
 
+import sbirds.storage.MemoryBlobStore
+
 import sbirds.net.NetGuard
 import sbirds.db.*
 import cats.effect.*
@@ -47,7 +49,7 @@ class WorkflowSpec extends DbSuite {
         val sess = new SessionAuth(store, ops, apiCfg)
         val audit = new Audit(ops)
         val attSt = new AttachmentStore(xa)
-        val blobs = new InMemoryBlobStore
+        val blobs = new MemoryBlobStore
         val hooks = new WebhookStore(xa)
         val svc = new WebhookService(hooks, store, "https://skiwi.example.com", http, allowHttp = true)
         val dbSt = new DatabaseStore(xa)

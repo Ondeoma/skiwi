@@ -1,5 +1,7 @@
 package skiwi.api
 
+import sbirds.storage.MemoryBlobStore
+
 import sbirds.db.*
 import cats.effect.*
 import cats.syntax.semigroupk.*
@@ -23,7 +25,7 @@ class SearchAttachmentSpec extends DbSuite {
 
   private val apiCfg = ApiConfig(adminGroups = Set.empty, cookieSecure = false)
 
-  final case class Env(store: Store, docs: DocStore, blobs: InMemoryBlobStore, app: HttpApp[IO])
+  final case class Env(store: Store, docs: DocStore, blobs: MemoryBlobStore, app: HttpApp[IO])
 
   private val res: Resource[IO, Env] = cfg match {
     case None => Resource.eval(IO.raiseError[Env](new IllegalStateException("TEST_DATABASE_URL not set")))
@@ -34,7 +36,7 @@ class SearchAttachmentSpec extends DbSuite {
       } yield {
         val store = new Store(xa)
         val sess = new SessionAuth(store, new OpsStore(xa), apiCfg)
-        val blobs = new InMemoryBlobStore
+        val blobs = new MemoryBlobStore
         val app =
           (new SearchRoutes(store, new SearchStore(xa), sess).routes <+>
             new AttachmentRoutes(store, new AttachmentStore(xa), Some(blobs), sess, maxBytes = 1024).routes).orNotFound

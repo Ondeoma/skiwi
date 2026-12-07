@@ -1,5 +1,7 @@
 package skiwi.api
 
+import sbirds.storage.MemoryBlobStore
+
 import sbirds.db.*
 import cats.effect.*
 import cats.effect.std.Semaphore
@@ -148,7 +150,7 @@ class AttachmentTextSpec extends DbSuite {
       } yield {
         val store = new Store(xa)
         val sess = new SessionAuth(store, new OpsStore(xa), apiCfg)
-        val blobs = new InMemoryBlobStore
+        val blobs = new MemoryBlobStore
         val att = new AttachmentStore(xa)
         // アップロードの直後の取り出しは使わず、テストの中で index を呼ぶ
         val indexer = new AttachmentIndexer(att, Some(blobs), sem, maxBytes = 200 * 1024)

@@ -1,5 +1,7 @@
 package skiwi.api
 
+import sbirds.storage.MemoryBlobStore
+
 import sbirds.db.*
 import cats.effect.*
 import cats.syntax.semigroupk.*
@@ -34,7 +36,7 @@ class FeaturesSpec extends DbSuite {
         val docs = new DocStore(xa)
         val audit = new Audit(ops)
         val attSt = new AttachmentStore(xa)
-        val blobs = new InMemoryBlobStore
+        val blobs = new MemoryBlobStore
         val attach = new AttachmentRoutes(store, attSt, Some(blobs), sess)
         val shares = new ShareStore(xa)
         val app =
