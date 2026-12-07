@@ -1,7 +1,7 @@
 name: skiwi-ha  # 開発用 docker-compose.dev.yml（プロジェクト名 skiwi）と衝突しないように
 # 3ノード構成の試験環境（本番のVM 3台構成を1台のDocker上で再現する）。
 #   etcd(1台) + Patroni/PostgreSQL+PGroonga(3台) + skiwiアプリ(3台) + HAProxy + ScalaS3 + Mailpit
-# 使い方: scripts/ha-up.sh   （入口: http://localhost:8090 、HAProxy統計: http://localhost:8404）
+# 使い方: scripts/ha-up.sh（起動）・scripts/ha-test.sh（試験）  （入口: http://localhost:8090 、HAProxy統計: http://localhost:8404）
 # 本番では etcd も3台（各VMに1つ）、ScalaS3(1台) は冗長化した S3 互換ストレージ、HAProxy は各VM + keepalived(VIP)。
 x-pg: &pg
   build: { context: ., dockerfile: deploy/docker/patroni.Dockerfile }
@@ -20,9 +20,10 @@ x-app: &app
     DATABASE_URL: jdbc:postgresql://pg1:5432,pg2:5432,pg3:5432/skiwi?targetServerType=primary&connectTimeout=3&tcpKeepAlive=true
     DATABASE_USER: skiwi
     DATABASE_PASSWORD: skiwi
-    OIDC_ISSUER: https://idp.invalid/o/skiwi/
-    OIDC_CLIENT_ID: dev
-    OIDC_CLIENT_SECRET: dev
+    # IdP なしで試せるよう開発用のログインを使う（本番では OIDC_* を設定し DEV_LOGIN は付けない）
+    DEV_LOGIN: "true"
+    # DEV_LOGIN のときの既定は 127.0.0.1 なので、HAProxy から受けるためにすべてのアドレスで待ち受ける
+    HTTP_BIND: 0.0.0.0
     PUBLIC_URL: http://localhost:8090
     ADMIN_GROUPS: skiwi-admins
     CLUSTER_SECRET: ha-test-cluster-secret-0123456789
@@ -44,7 +45,9 @@ services:
       etcd --name etcd --data-dir /etcd-data
       --listen-client-urls http://0.0.0.0:2379 --advertise-client-urls http://etcd:2379
       --listen-peer-urls http://0.0.0.0:2380 --initial-advertise-peer-urls http://etcd:2380
-      --initial-cluster etcd=http://etcd:2380 --enable-v2=false
+      --initial-cluster etcd=http://etcd:2380 --enable-v2=false --unsafe-no-fsync
+    # 試験用. ディスクへの書き込みが遅いと Patroni が etcd に届かずプライマリを降ろしてしまうので、メモリに置き fsync しない
+    tmpfs: [/etcd-data]
   pg1:
     <<: *pg
     hostname: pg1
@@ -69,7 +72,7 @@ services:
   haproxy:
     image: haproxy:3.0-alpine
     volumes: ["./deploy/docker/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro"]
-    ports: ["8090:8080", "8404:8404"]
+    ports: ["127.0.0.1:8090:8080", "127.0.0.1:8404:8404"]   # 誰でも管理者でログインできるので、この機械の中からだけ
     depends_on: [app1, app2, app3]
   s3:
     build: { context: ./deploy/docker, dockerfile: scalas3.Dockerfile }
@@ -77,4 +80,4 @@ services:
     environment: { SCALAS3_ACCESS_KEY: skiwi, SCALAS3_SECRET_KEY: skiwiskiwiskiwi }
   mail:
     image: axllent/mailpit:v1.27
-    ports: ["8026:8025"]
+    ports: ["127.0.0.1:8028:8025"]   # 8026 は skea の開発用の Mailpit が使う

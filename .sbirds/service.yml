@@ -1,0 +1,11 @@
+# sbirds-deploy が読む、組み合わせのための宣言（書き方は sbirds-deploy の README）
+needs: [postgres, pgroonga, s3]
+ha: true                # 複数台で動かせる（scripts/ha-up.sh で確かめている）
+wants: [smtp]
+links:                  # 連携して使う相手（相手も入れたときだけ張る）
+  skea: {via: admin, scopes: [read]}  # 管理者が画面で登録する（相手に登録だけする）
+  skawau: {via: admin, scopes: [read]}  # 管理者が画面で登録する（相手に登録だけする）
+  smohua: {via: admin, scopes: [read]}  # 管理者が画面で登録する（相手に登録だけする）
+  stui: {via: admin, scopes: [read, write]}  # 管理者が画面で登録する（相手に登録だけする）
+secrets:                # サービス固有の秘密の値と、その作り方（token・base64-32・input・optional）
+  SCIM_TOKEN: optional

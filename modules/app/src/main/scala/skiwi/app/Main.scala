@@ -68,8 +68,8 @@ final case class AppConfig(
   oauthClients: List[skiwi.api.OAuthClient] = Nil,
   /** DEV_LOGIN: 開発用のログイン（名前だけでログインできる。OIDC を設定しないときだけ） */
   devLogin: Boolean = false,
-  /** 待ち受けるアドレス（HTTP_BIND. 既定は 0.0.0.0、DEV_LOGIN のときは 127.0.0.1） */
-  httpBind: String = "0.0.0.0",
+  /** 待ち受けるアドレス（BIND_HOST・HTTP_BIND. 既定は 0.0.0.0、DEV_LOGIN のときは 127.0.0.1. sbirds.http.Env.bindHost） */
+  httpBind: Host = sbirds.http.Env.AnyHost,
   /** 同時編集の上限（COLLAB_…. 接続の数・送信待ち・受信の頻度） */
   collab: CollabConfig = CollabConfig(),
   /** IP ごとの回数の制限（RATE_LIMIT_AUTH・RATE_LIMIT_PUBLIC・TRUSTED_PROXIES. 数え方は skiwi.api.RateLimit） */
@@ -97,7 +97,7 @@ object Main extends IOApp.Simple {
   def run: IO[Unit] =
     for {
       cfg <- Config.load
-      n <- migrateWithRetry(cfg)
+      n <- Database.migrateWithRetry(cfg.db)
       _ <- sbirds.observe.Log.println(s"[skiwi] database migrated ($n migration(s) applied)")
       _ <- (for {
         _ <- Telemetry.resource("skiwi", version, runtime)
@@ -120,6 +120,8 @@ object Main extends IOApp.Simple {
         sess = new SessionAuth(store, ops, cfg.api)
         bus = new PgBus(cfg.db, xa, ErrorCode.BusHandlerFailed, ErrorCode.BusListenerDisconnected)
         cluster = cfg.cluster.map(c => new ClusterManager(c, new ClusterStore(xa)))
+        // 定期処理を複数台のうち1ノードだけで動かすリース（ノードの名前は NODE_ID か、ホスト名と乱数）
+        lock = new JobLock(xa, cluster.fold(sbirds.http.Env.nodeId)(_.self))
         wsc <- cluster.traverse(_ => sbirds.http.JdkWebSocket.client()) // 担当ノードへの転送用（クラスタ構成のときだけ）
         mentions = new Mentions(store, ops, sess)
         collab = new Collab(
@@ -231,24 +233,24 @@ object Main extends IOApp.Simple {
         scim = cfg.scimToken.map(t => new ScimRoutes(new ScimStore(xa), t, audit, collab.accessChanged, cfg.publicUrl))
         // 定期処理（停止時にキャンセルする）
         loops = List[IO[Unit]](
-          purgeLoop(store),
-          notificationPurgeLoop(ops),
-          trash.purgeLoop,
-          taskDueLoop(ops, cfg.taskTimezone),
-          aclExpiryLoop(store, collab.accessChanged),
+          purgeLoop(store, lock),
+          notificationPurgeLoop(ops, lock),
+          trash.purgeLoop(lock.exclusive("trash-purge", 50.minutes)),
+          taskDueLoop(ops, cfg.taskTimezone, lock),
+          aclExpiryLoop(store, collab.accessChanged, lock),
           collab.revalidateLoop,
           notifier.loop,
           hooks.loop,
           autos.loop,
           backupSvc.loop,
-          hooks.purgeLoop,
+          hooks.purgeLoop(lock.exclusive("webhook-purge", 50.minutes)),
           collab.busLoop
         ) ++ Option.when(blobs.isDefined)(indexer.loop)
         _ <- loops.traverse_(_.background)
         health = healthRoutes(xa, cluster.map(_.self)) <+> clientConfigRoutes(cfg)
         traced <- HttpTelemetry.middleware(tracedPaths)
         _ <- EmberServerBuilder.default[IO]
-          .withHost(Host.fromString(cfg.httpBind).getOrElse(ipv4"0.0.0.0"))
+          .withHost(cfg.httpBind)
           .withPort(Port.fromInt(cfg.port).getOrElse(port"8080"))
           // 停止時は接続（WebSocketを含む）を長く待たない。クライアントは他ノードへ再接続する
           .withShutdownTimeout(2.seconds)
@@ -290,15 +292,6 @@ object Main extends IOApp.Simple {
         _ <- cluster.traverse_(_ => collab.rebalanceLoop.background)
       } yield ()).useForever
     } yield ()
-
-  /** 起動時、DB（Patroniのプライマリ）が使えるまで待ってからマイグレーションする。3ノード同時起動でもFlywayのロックで1回だけ適用される。 */
-  private def migrateWithRetry(cfg: AppConfig, attempt: Int = 1): IO[Int] =
-    Database.migrate(cfg.db).handleErrorWith { e =>
-      if attempt >= 60 then IO.raiseError(e)
-      else
-        sbirds.observe.Log.println(s"[skiwi] database not ready (${e.getMessage.take(120)}); retry $attempt/60") *>
-          IO.sleep(2.seconds) *> migrateWithRetry(cfg, attempt + 1)
-    }
 
   /** DB から定期的に読むメトリクス（skorimako のダッシュボード・アラート用）。 */
   private def gauges(xa: doobie.Transactor[IO]): Resource[IO, Unit] = {
@@ -438,25 +431,29 @@ object Main extends IOApp.Simple {
     }
   }
 
-  /** 期限の近いToDoを1時間ごとに確認して通知する（同じToDoには1回だけ。複数ノードで動いても重複しにくいよう少しずらす） */
-  private def taskDueLoop(ops: OpsStore, tz: String): IO[Unit] =
-    Periodic.run(1.minute, 1.hour, ErrorCode.TaskDueCheckFailed)(ops.enqueueTaskDue(tz))
-
-  /** 期限を過ぎた権限を1分ごとに消し、接続中の画面の権限を確かめ直す。 */
-  private def aclExpiryLoop(store: Store, accessChanged: IO[Unit]): IO[Unit] =
-    Periodic.run(1.minute, 1.minute, ErrorCode.AclExpiryFailed)(store.purgeExpiredAcl.flatMap(n =>
-      IO.whenA(n > 0)(accessChanged)
+  /** 期限の近いToDoを1時間ごとに確認して通知する（同じToDoには1回だけ。1ノードだけが動く. 同時に動くと同じ通知を二重に作りうるため） */
+  private def taskDueLoop(ops: OpsStore, tz: String, lock: JobLock): IO[Unit] =
+    Periodic.run(1.minute, 1.hour, ErrorCode.TaskDueCheckFailed)(lock.exclusive("task-due", 50.minutes)(
+      ops.enqueueTaskDue(tz).void
     ))
 
-  /** 古い通知を1時間ごとに消す（既読は90日、未読でも1年を過ぎたもの） */
-  private def notificationPurgeLoop(ops: OpsStore): IO[Unit] =
-    Periodic.run(5.minutes, 1.hour, ErrorCode.NotificationPurgeFailed)(ops.purgeNotifications().void)
+  /** 期限を過ぎた権限を1分ごとに消し、接続中の画面の権限を確かめ直す（1ノードだけが消し、ほかのノードには accessChanged で知らせる）。 */
+  private def aclExpiryLoop(store: Store, accessChanged: IO[Unit], lock: JobLock): IO[Unit] =
+    Periodic.run(1.minute, 1.minute, ErrorCode.AclExpiryFailed)(lock.exclusive("acl-expiry", 50.seconds)(
+      store.purgeExpiredAcl.flatMap(n => IO.whenA(n > 0)(accessChanged))
+    ))
 
-  /** 期限切れセッションを定期的に削除する（基準の時刻は毎回取り直す） */
-  private def purgeLoop(store: Store): IO[Unit] =
+  /** 古い通知を1時間ごとに消す（既読は90日、未読でも1年を過ぎたもの. 1ノードだけが動く） */
+  private def notificationPurgeLoop(ops: OpsStore, lock: JobLock): IO[Unit] =
+    Periodic.run(5.minutes, 1.hour, ErrorCode.NotificationPurgeFailed)(lock.exclusive("notification-purge", 50.minutes)(
+      ops.purgeNotifications().void
+    ))
+
+  /** 期限切れセッションを定期的に削除する（基準の時刻は毎回取り直す. 1ノードだけが動く） */
+  private def purgeLoop(store: Store, lock: JobLock): IO[Unit] =
     Periodic.run(
       10.minutes,
       10.minutes,
       ErrorCode.SessionPurgeFailed
-    )(IO.realTimeInstant.flatMap(store.purgeExpiredSessions))
+    )(lock.exclusive("session-purge", 9.minutes)(IO.realTimeInstant.flatMap(store.purgeExpiredSessions).void))
 }

@@ -237,6 +237,7 @@ final class WebhookService(hooks: WebhookStore,
   val loop: IO[Nothing] =
     Periodic.run(interval, interval, ErrorCode.WebhookWorkerFailed)(runOnce)
 
-  val purgeLoop: IO[Nothing] =
-    Periodic.run(1.hour, 1.hour, ErrorCode.WebhookPurgeFailed)(hooks.purgeOld())
+  /** 送り終えた古い記録を消す（複数台の構成では exclusive（JobLock）で1ノードだけが動く）。 */
+  def purgeLoop(exclusive: IO[Unit] => IO[Unit] = identity): IO[Nothing] =
+    Periodic.run(1.hour, 1.hour, ErrorCode.WebhookPurgeFailed)(exclusive(hooks.purgeOld().void))
 }

@@ -56,6 +56,8 @@ object Config {
       oauthClients <- parseOAuthClients
       // RATE_LIMIT_AUTH・RATE_LIMIT_PUBLIC（IP ごとの1分あたりの回数. 0 で制限しない）・TRUSTED_PROXIES
       rate <- sbirds.http.RateLimitConfig.fromEnv()
+      // 待ち受けるアドレス（BIND_HOST. 前の名前の HTTP_BIND も読む）. 開発用のログインは誰でも管理者になれるので、既定ではこの機械の中からだけ受ける
+      bind <- bindHost(devLogin, "HTTP_BIND")
     } yield {
       val base = pub.stripSuffix("/")
       // 秘密値: 短いもの・テンプレートのまま（change-me）のものは起動時にエラーにする
@@ -130,8 +132,7 @@ object Config {
           ),
         oauthClients = oauthClients,
         devLogin = devLogin,
-        // 開発用のログインは誰でも管理者になれるので、既定ではこの機械の中からだけ受ける
-        httpBind = opt("HTTP_BIND").getOrElse(if devLogin then "127.0.0.1" else "0.0.0.0"),
+        httpBind = bind,
         collab = collab,
         rateLimit = rate
       )

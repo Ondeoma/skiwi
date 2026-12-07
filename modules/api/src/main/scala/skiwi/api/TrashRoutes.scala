@@ -197,10 +197,12 @@ final class TrashRoutes(protected val store: Store,
       )
     )
 
-  /** 期限切れのゴミ箱を完全に削除する（各ノードで動いても冪等）。 */
-  def purgeLoop: IO[Unit] =
+  /** 期限切れのゴミ箱を完全に削除する（冪等. 複数台の構成では exclusive（JobLock）で1ノードだけが動く）。 */
+  def purgeLoop(exclusive: IO[Unit] => IO[Unit] = identity): IO[Unit] =
     Periodic.run(1.hour, 1.hour, ErrorCode.TrashPurgeFailed) {
-      IO.realTimeInstant.flatMap(now => store.purgeExpired(now.minusMillis(retention.toMillis)).flatMap(dropBlobs))
+      exclusive(IO.realTimeInstant.flatMap(now =>
+        store.purgeExpired(now.minusMillis(retention.toMillis)).flatMap(dropBlobs)
+      ))
     }
 
 }

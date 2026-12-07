@@ -116,7 +116,7 @@ java -cp 'dist/lib/*' skiwi.app.Main
 | `OAUTH_CLIENT_ID` / `OAUTH_CLIENT_SECRET` / `OAUTH_CLIENT_REDIRECT_URI` / `OAUTH_CLIENT_NAME` | skea → skiwi の連携のクライアントの初期登録（管理画面でも登録できる。まだ登録されていないときだけ使う） |
 | `OAUTH_CLIENTS` | 読み書きの API トークンを発行してよい外部のサービス（skakapo など）。`[{"id":"skakapo","secret":"…（16文字以上）","redirectUri":"https://…/api/connections/callback","name":"skakapo","scopes":["read","write"]}]`（scopes は省くと read だけ） |
 | `NODE_ID` / `NODE_URL` / `CLUSTER_SECRET` | 3ノード構成（下の「3ノード構成」） |
-| `HTTP_PORT` / `HTTP_BIND` | 待ち受けるポート（既定 8080）とアドレス（既定 0.0.0.0。`DEV_LOGIN` のときは 127.0.0.1） |
+| `HTTP_PORT` / `BIND_HOST`（前の名前の `HTTP_BIND` も読む） | 待ち受けるポート（既定 8080）とアドレス（既定 0.0.0.0。`DEV_LOGIN` のときは 127.0.0.1） |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` / `OTEL_EXPORTER_OTLP_HEADERS` | ログ・メトリクス・トレースの送り先（skorimako の URL と `Authorization=Bearer sko_…`（ingest のキー））。未設定なら送らない。そのほか OpenTelemetry の標準の `OTEL_*` が使える |
 | `LOG_FORMAT` / `LOG_LEVEL` | 標準出力のログの形（`text`（既定）・`json`）と水準（既定 `INFO`）。ログにはトレースの ID と操作したユーザーが付く |
 | `SKORIMAKO_RUM_TOKEN` / `SKORIMAKO_RUM_URL` / `SKORIMAKO_RUM_SAMPLE_RATE` | 画面のブラウザの観測（skorimako の RUM）。トークンは skorimako の管理の画面で登録したアプリのもの。URL を省略すると `SKORIMAKO_URL` |
