@@ -33,7 +33,8 @@ class SecuritySpec extends CatsEffectSuite {
     for {
       same <- post("Origin" -> "https://wiki.example.com")()
       cross <- post("Origin" -> "https://files.example.com")()
-      proxy <- post("Origin" -> "http://localhost:5173", "Host" -> "localhost:5173")()
+      proxy <- post("Origin" -> "https://wiki.internal:8443", "Host" -> "wiki.internal:8443")()
+      proxyHttp <- post("Origin" -> "http://localhost:5173", "Host" -> "localhost:5173")()
       site <- post("Sec-Fetch-Site" -> "same-site")()
       none <- post()()
       token <- post("Origin" -> "https://evil.example", "Authorization" -> "Bearer x")()
@@ -45,9 +46,10 @@ class SecuritySpec extends CatsEffectSuite {
     } yield {
       assertEquals(same.status, Status.Ok)
       assertEquals(cross.status, Status.Forbidden)
-      assertEquals(proxy.status, Status.Ok) // 開発時のプロキシ（Host と同じオリジン）
+      assertEquals(proxy.status, Status.Ok) // 別の名前で開かれる構成（Host と同じオリジン）
+      assertEquals(proxyHttp.status, Status.Forbidden) // スキームが自分（https）と違うものは通さない
       assertEquals(site.status, Status.Forbidden)
-      assertEquals(none.status, Status.Ok) // ブラウザ以外
+      assertEquals(none.status, Status.Forbidden) // Cookie 付きで出どころのヘッダーが 1 つも無いものは断る
       assertEquals(token.status, Status.Ok) // API トークンは対象外
       assertEquals(guest.status, Status.Ok) // Cookie なし
       assertEquals(get.status, Status.Ok)
