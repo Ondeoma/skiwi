@@ -31,13 +31,13 @@ final class OpsRoutes(ops: OpsStore, protected val sessions: SessionAuth, audit:
   }
 
   private def getTokens(req: Request[IO]): IO[Response[IO]] =
-    sessionOnly(req)(s => ops.listTokens(s.user.id).flatMap(ts => Ok(ts.map(dto))))
+    tokenSession(req)(s => ops.listTokens(s.user.id).flatMap(ts => Ok(ts.map(dto))))
 
   private def postTokens(req: Request[IO]): IO[Response[IO]] =
-    sessionOnly(req)(s => issueToken(req, s, s.user.id, "token.create"))
+    tokenSession(req)(s => issueToken(req, s, s.user.id, "token.create"))
 
   private def deleteToken(req: Request[IO], id: UUID): IO[Response[IO]] =
-    sessionOnly(req) { s =>
+    tokenSession(req) { s =>
       ops.revokeToken(s.user.id, id).flatMap {
         case Some(t) => audit.log(s, "token.revoke", "token", t.id, Json.obj("name" -> t.name.asJson)) *> NoContent()
         case None => err(ErrorCode.ApiTokenNotFound)
@@ -127,10 +127,8 @@ final class OpsRoutes(ops: OpsStore, protected val sessions: SessionAuth, audit:
     }
 
   /** トークンでトークンを作る・消すことはできない（漏洩時の被害拡大を防ぐ）。 */
-  private def sessionOnly(req: Request[IO])(f: AuthSession => IO[Response[IO]]): IO[Response[IO]] =
-    authed(req) { s =>
-      if s.via == AuthVia.Session then f(s) else err(ErrorCode.ApiTokenCannotManageTokens)
-    }
+  private def tokenSession(req: Request[IO])(f: AuthSession => IO[Response[IO]]): IO[Response[IO]] =
+    sessionOnly(req, ErrorCode.ApiTokenCannotManageTokens)(f)
 
   private def dto(t: ApiToken) = TokenDto(t.id, t.name, t.scope, t.createdAt, t.expiresAt, t.lastUsedAt)
 
@@ -167,7 +165,7 @@ final class OpsRoutes(ops: OpsStore, protected val sessions: SessionAuth, audit:
 
   /** 管理者のみ・Cookie セッションのみ（API トークンでエージェント専用アカウントを操作させない） */
   private def adminSession(req: Request[IO])(f: AuthSession => IO[Response[IO]]): IO[Response[IO]] =
-    sessionOnly(req)(s => if s.isAdmin then f(s) else err(ErrorCode.AdminOnly))
+    tokenSession(req)(s => if s.isAdmin then f(s) else err(ErrorCode.AdminOnly))
 
   /** エージェント専用アカウントのとき（それ以外は 404） */
   private def withAgent(id: UUID)(f: AgentAccount => IO[Response[IO]]): IO[Response[IO]] =

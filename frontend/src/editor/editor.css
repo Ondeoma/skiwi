@@ -1,7 +1,7 @@
-/* エディタまわりの見た目（旧 Editor.vue・BlockMenu.vue・TableControls.vue・editor/*.vue・ui/BlockPicker.vue・ui/IconPicker.vue の <style scoped>）。
+/* エディタまわりの見た目。
    スコープがなくなったので、それぞれの外枠のクラスで範囲を限定している */
 
-/* --- エディタ（旧 Editor.vue） --- */
+/* --- エディタ --- */
 .skiwi-editor .status { font-size: .8rem; color: var(--muted); margin-bottom: .5rem; }
 .skiwi-editor .status.connected { color: #16a34a; }
 .skiwi-editor .status.disconnected { color: #d97706; }
@@ -26,7 +26,7 @@
 .bubble .sep { width: 1px; align-self: stretch; background: var(--line); margin: 0 2px; }
 .bubble .danger:hover { color: var(--danger); }
 
-/* --- ブロックのメニュー（旧 BlockMenu.vue） --- */
+/* --- ブロックのメニュー --- */
 .block-menu { position: fixed; z-index: 70; width: 240px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 4px; box-shadow: 0 8px 24px rgba(0,0,0,.18); display: flex; flex-direction: column; font-size: .88rem; }
 .block-menu > button { display: flex; align-items: center; gap: .4rem; text-align: left; border: none; padding: .35rem .6rem; border-radius: 6px; background: none; }
 .block-menu > button:hover { background: var(--hover); }
@@ -40,7 +40,7 @@
 .block-menu .sw { height: 28px; border: 1px solid var(--line); border-radius: 6px; font-weight: 700; padding: 0; background: none; }
 .block-menu .clear { margin-top: .5rem; color: var(--muted); font-size: .8rem; }
 
-/* --- 表の操作（旧 TableControls.vue） --- */
+/* --- 表の操作 --- */
 .table-handle { position: absolute; z-index: 20; width: 22px; height: 22px; padding: 0; line-height: 20px; font-weight: 700; color: var(--muted); background: var(--bg); border: 1px solid var(--line); border-radius: 5px; }
 .table-handle:hover, .table-handle.on { color: var(--accent); border-color: var(--accent); }
 .table-menu { position: absolute; z-index: 30; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 6px; box-shadow: 0 8px 24px rgba(0,0,0,.18); display: flex; flex-direction: column; gap: 4px; font-size: .82rem; }
@@ -55,7 +55,7 @@
 .table-menu .colors .swatch.on { outline: 2px solid var(--accent); outline-offset: 1px; }
 .table-menu .colors .none { font-size: .75rem; color: var(--muted); line-height: 18px; }
 
-/* --- 候補メニュー（旧 SlashMenu.vue・MentionMenu.vue・EmojiMenu.vue） --- */
+/* --- 候補メニュー --- */
 .slash-menu { position: absolute; z-index: 50; width: 280px; max-height: 320px; overflow-y: auto; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.18); padding: 4px; }
 .slash-menu .item { display: flex; gap: 10px; align-items: center; width: 100%; text-align: left; border: none; border-radius: 6px; padding: 6px 8px; }
 .slash-menu .item.active { background: var(--hover); }
@@ -78,7 +78,7 @@
 .emoji-menu .e { font-size: 1.2rem; width: 1.6rem; text-align: center; }
 .emoji-menu .n { font-size: .85rem; color: var(--muted); }
 
-/* --- ページ内のデータベース（旧 DatabaseBlockView.vue） --- */
+/* --- ページ内のデータベース --- */
 .db-block { margin: .8em 0; }
 .db-block .db-inner { position: relative; border-top: 1px solid var(--line); padding-top: .5rem; }
 .db-block .db-grip { position: absolute; left: -1.4rem; top: .6rem; color: var(--muted); cursor: grab; font-size: .8rem; letter-spacing: -2px; }
@@ -90,7 +90,7 @@
 .smohua-block .db-grip { position: absolute; left: -1.4rem; top: .6rem; color: var(--muted); cursor: grab; font-size: .8rem; letter-spacing: -2px; }
 .smohua-block .db-guest { color: var(--muted); font-size: .85rem; border: 1px dashed var(--line); border-radius: 6px; padding: .5rem .8rem; }
 
-/* --- リンクのカード（旧 LinkCardView.vue） --- */
+/* --- リンクのカード --- */
 .link-card-wrap { position: relative; margin: .5em 0; }
 .link-card-wrap .link-card { display: flex; align-items: stretch; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; text-decoration: none; color: inherit; min-height: 5.5rem; }
 .link-card-wrap .link-card:hover { background: var(--hover); }
@@ -104,7 +104,7 @@
 .link-card-wrap:hover .lc-refresh { opacity: .8; }
 @media (max-width: 560px) { .link-card-wrap .lc-image { display: none; } }
 
-/* --- Mermaid（旧 MermaidView.vue） --- */
+/* --- Mermaid --- */
 .mermaid-block { margin: .8em 0; border: 1px solid transparent; border-radius: 6px; padding: .5em; }
 .mermaid-block.selected, .mermaid-block:hover { border-color: var(--line); }
 .mermaid-block .preview { cursor: pointer; text-align: center; overflow-x: auto; }
@@ -112,7 +112,7 @@
 .mermaid-block textarea { width: 100%; font-family: ui-monospace, monospace; font-size: .9em; background: var(--side); color: inherit; border: 1px solid var(--line); border-radius: 6px; padding: .5em; }
 .mermaid-block .buttons { display: flex; gap: .4em; margin: .3em 0 .6em; }
 
-/* --- draw.io（旧 DrawioView.vue） --- */
+/* --- draw.io --- */
 .drawio-block { margin: .8em 0; border: 1px solid transparent; border-radius: 6px; padding: .4em; position: relative; }
 .drawio-block.selected, .drawio-block:hover { border-color: var(--line); }
 .drawio-block .pic { text-align: center; overflow-x: auto; }

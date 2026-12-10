@@ -254,7 +254,7 @@ final class FormRoutes(protected val store: Store,
   /** 設定の確認: 回答できる列だけ、名前は1つまで */
   private def validate(b: SaveFormReq, props: List[DatabaseSchema.Prop]): Option[String] =
     if b.title.trim.isEmpty || b.title.length > 200 then Some("タイトルは1〜200文字にしてください")
-    else if b.fields.isEmpty || b.fields.size > 50 then Some("select 1-50 fields")
+    else if b.fields.isEmpty || b.fields.size > 50 then Some("項目を1〜50個選んでください")
     else if b.fields.map(_.prop).distinct.size != b.fields.size then Some("項目が重複しています")
     else if b.fields.exists(f => f.prop != "title" && !props.exists(p => p.id == f.prop && Answerable(p.tpe))) then
       Some("使えない種類の項目があります")

@@ -6,7 +6,7 @@ import skiwi.web.{JsModule, Store}
 import scala.scalajs.concurrent.JSExecutionContext.Implicits.queue
 import scala.scalajs.js
 
-// ページの本文のエディタ（旧 components/Editor.vue）. 中身は JS の editor モジュールの create が el に描く.
+// ページの本文のエディタ. 中身は JS の editor モジュールの create が el に描く.
 // 状態表示・書式のメニュー・ブロックのつまみ・表の操作も JS 側が描く.
 // onHandle: 作ったエディタ（片付けたら None）/ onRole: サーバーが通知する権限（view・edit・none）/
 // onComment: 本文を選んで「💬」/ onCommentClick: 本文のコメントの印を押した（印の ID）/ onPresence: このページを開いているほかの人

@@ -17,7 +17,6 @@ given Encoder[PrincipalType] = Encoder.encodeString.contramap(_.asString)
 given Decoder[PrincipalType] =
   Decoder.decodeString.emap(s => PrincipalType.parse(s).toRight(s"invalid principal type: $s"))
 
-/** avatarUrl: アイコンがあれば、その URL（更新日時の版付き） */
 /** 「項目なし（変えない）・null（消す）・値」の3通りを読む。項目がなければ None、null なら Some(None) */
 def tri[A: Decoder](c: io.circe.HCursor, k: String): Decoder.Result[Option[Option[A]]] =
   c.downField(k).success.fold(Right(None): Decoder.Result[Option[Option[A]]])(f => f.as[Option[A]].map(Some(_)))
@@ -32,6 +31,7 @@ final case class MeDto(
   email: Option[String],
   groups: List[String],
   isAdmin: Boolean,
+  /** アイコンがあれば、その URL（更新日時の版付き） */
   avatarUrl: Option[String],
   /** sbirds のアプリの表示名（slug → 名前. 自身は "_self". Cookie のセッションのときだけ） */
   appNames: Map[String, String] = Map.empty) derives Encoder.AsObject
@@ -113,7 +113,7 @@ final case class AclEntryDto(principalType: PrincipalType,
 final case class AclDto(inherit: Boolean, entries: List[AclEntryDto]) derives Encoder.AsObject, Decoder
 final case class WorkspaceAclDto(defaultRole: Option[Role], entries: List[AclEntryDto]) derives Decoder
 
-// ---------------------------------------------------------------- フェーズ4
+// ---------------------------------------------------------------- 権限の表示・名簿・ウォッチ・版
 
 /** ACL表示用（名前付き）。 */
 final case class AclEntryViewDto(principalType: PrincipalType,

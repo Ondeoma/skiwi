@@ -1,4 +1,4 @@
-/** ホワイトボードの共有データの型と、Y.Doc のルート名（Editor.vue が接続前に登録する）。Excalidraw を読み込まずに使える部分 */
+/** ホワイトボードの共有データの型と、Y.Doc のルート名（エディタが接続前に登録する）。Excalidraw を読み込まずに使える部分 */
 export const BOARDS_ROOT_NAME = 'whiteboards'
 export interface BoardElement { id: string; version: number; versionNonce: number; isDeleted?: boolean; type: string; text?: string; fileId?: string | null }
 export interface FileMeta { mimeType: string; url: string }

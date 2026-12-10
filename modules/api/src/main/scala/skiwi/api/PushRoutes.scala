@@ -3,7 +3,7 @@ package skiwi.api
 import cats.effect.*
 import io.circe.Decoder
 import org.http4s.*
-import skiwi.core.{AuthVia, ErrorCode}
+import skiwi.core.ErrorCode
 
 import java.util.UUID
 
@@ -14,7 +14,7 @@ final class PushRoutes(store: sbirds.push.PushStore, push: sbirds.push.PushServi
   private val host = new sbirds.push.PushRoutes.Host {
     def authed(req: Request[IO])(f: UUID => IO[Response[IO]]): IO[Response[IO]] = self.authed(req)(s => f(s.user.id))
     def interactive(req: Request[IO])(f: UUID => IO[Response[IO]]): IO[Response[IO]] =
-      self.authed(req)(s => if s.via != AuthVia.Session then err(ErrorCode.PushSessionOnly) else f(s.user.id))
+      self.sessionOnly(req, ErrorCode.PushSessionOnly)(s => f(s.user.id))
     def body[A: Decoder](req: Request[IO])(f: A => IO[Response[IO]]): IO[Response[IO]] = self.body[A](req)(f)
   }
 

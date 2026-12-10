@@ -6,6 +6,7 @@ import org.http4s.*
 import org.http4s.circe.CirceEntityCodec.*
 
 import org.http4s.client.Client
+import sbirds.db.SharedCounter
 
 import java.net.URI
 import scala.concurrent.duration.*
@@ -21,38 +22,58 @@ final case class UnfurlDto(url: String,
 
 /**
  * リンクの展開: URL のページを取りに行き、OGP などからタイトル・説明・画像を読む（ログインユーザーのみ）。
- * http: NetGuard.client（UNFURL_ALLOW_PRIVATE でなければ、社内のアドレスには接続しない）。
- * 結果は1時間覚えておく。
+ * http: NetGuard.client（UNFURL_ALLOW_PRIVATE でなければ、社内のアドレスには接続しない。loopback・リンクローカルは OUTBOUND_ALLOW_HOSTS で許したものだけ）。
+ * 結果は1時間覚えておく。外へ取りに行くのは、利用者ごとに1分間に PerMinute 回まで（回数は全ノードで共有する）。
  */
 final class UnfurlRoutes(protected val sessions: SessionAuth,
                          http: Client[IO],
-                         cache: Ref[IO, Map[String, (Long, UnfurlDto)]]) extends RouteSupport {
+                         cache: Ref[IO, Map[String, (Long, UnfurlDto)]],
+                         counter: SharedCounter) extends RouteSupport {
 
   val routes: HttpRoutes[IO] = HttpRoutes.of[IO] {
     case req @ GET -> Root / "api" / "unfurl" => getUnfurl(req)
   }
 
+  private val PerMinute = 30
+  private val CacheMax = 2000
+  private val CacheMillis = 3600000L
+
   private def getUnfurl(req: Request[IO]): IO[Response[IO]] =
-    authed(req) { _ =>
+    authed(req) { s =>
       req.uri.query.params.get("url").map(_.trim).filter(_.length <= 2000).flatMap(x =>
         scala.util.Try(URI.create(x)).toOption
       ) match {
         case None => err(ErrorCode.UnfurlUrlInvalid)
         case Some(u) =>
           IO.realTime.map(_.toMillis).flatMap { now =>
-            cache.get.map(_.get(u.toString).filter(_._1 > now - 3600000).map(_._2)).flatMap {
+            cache.get.map(_.get(u.toString).filter(_._1 > now - CacheMillis).map(_._2)).flatMap {
               case Some(hit) => Ok(hit)
               case None =>
-                fetch(u).flatMap {
-                  // 取れなかったときも、URL とドメインだけのカードにできるように返す
-                  case None => Ok(UnfurlDto(u.toString, None, None, None, Option(u.getHost), None))
-                  case Some((finalUrl, html)) =>
-                    val d = parseHtml(finalUrl, html).copy(url = u.toString)
-                    cache.update(m => (if m.size > 2000 then Map.empty else m).updated(u.toString, now -> d)) *> Ok(d)
-                }
+                perMinute(
+                  counter,
+                  s"unfurl:${s.user.id}",
+                  PerMinute
+                ).ifM(fetchAndCache(u, now), err(ErrorCode.TooManyRequests))
             }
           }
       }
+    }
+
+  private def fetchAndCache(u: URI, now: Long): IO[Response[IO]] =
+    fetch(u).flatMap {
+      // 取れなかったときも、URL とドメインだけのカードにできるように返す
+      case None => Ok(UnfurlDto(u.toString, None, None, None, Option(u.getHost), None))
+      case Some((finalUrl, html)) =>
+        val d = parseHtml(finalUrl, html).copy(url = u.toString)
+        cache.update(m => trim(m, now).updated(u.toString, now -> d)) *> Ok(d)
+    }
+
+  /** 覚えている数が上限を超えたら、期限の過ぎたものを捨て、それでも多ければ古いものから捨てる */
+  private def trim(m: Map[String, (Long, UnfurlDto)], now: Long): Map[String, (Long, UnfurlDto)] =
+    if m.size < CacheMax then m
+    else {
+      val fresh = m.filter(_._2._1 > now - CacheMillis)
+      if fresh.size < CacheMax then fresh else fresh.toList.sortBy(-_._2._1).take(CacheMax * 3 / 4).toMap
     }
 
   private val MaxBytes = 512 * 1024

@@ -130,7 +130,7 @@
   - CSRF：Cookie で認証する更新系のリクエストは、`Origin`（なければ `Sec-Fetch-Site`）が同じオリジンのものだけを受け付けます。ログインの `state` はブラウザの Cookie にも結び付けます。
   - 本文の大きさ：`/api` は16MB、取り込みは64MB、それ以外（`/auth`・`/oauth`・`/scim`）は1MBまで。添付ファイルは各ルートの上限（100MB）。JSON の入れ子は256段まで。
   - ヘッダ：`X-Content-Type-Options: nosniff`・`Referrer-Policy: strict-origin-when-cross-origin`・`X-Frame-Options: SAMEORIGIN`、https なら HSTS。
-  - サーバーから外への接続（リンクのカード・Webhook）は、社内・特殊用途のアドレスへは行いません（`NetGuard`。`UNFURL_ALLOW_PRIVATE`・`WEBHOOK_ALLOW_PRIVATE` で許可）。
+  - サーバーから外への接続（リンクのカード・Webhook）は、社内・特殊用途のアドレスへは行いません（`NetGuard`。`UNFURL_ALLOW_PRIVATE`・`WEBHOOK_ALLOW_PRIVATE` で社内のネットワークまで許可。loopback・リンクローカルは `OUTBOUND_ALLOW_HOSTS` で許したものだけ）。
   - 本文の属性に入った URL（埋め込み・リンクカード・ファイル・図）は、画面に出す直前に検査します（Scala.js の `skiwi.web.editor.SafeUrl`）。同時編集では属性を好きな値にできるためです。
 
 ## 6. 検索（日本語）
@@ -208,5 +208,5 @@ frontend/      Vite の入口。JS のまま残す部分（TypeScript）を wind
 
 - クライアント依存のコンパクション。更新や状態断片が溜まり続けないか、長期稼働で確認します。
 - 実機（VM）での構築と障害試験はまだ行っていません（Docker上の試験のみ）。
-- 添付やスナップショットの容量増加。保持期間と削除ポリシーを決める必要があります。
+- スナップショットの容量増加。保持期間と削除ポリシーを決める必要があります（添付ファイルはワークスペースごとの上限 `ATTACHMENT_QUOTA_GB` で抑えています）。
 - フロントのバンドルサイズ（Mermaidが大きい）。Mermaidは動的読み込みにしているが、初期チャンクの分割は課題です。

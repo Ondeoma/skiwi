@@ -14,7 +14,7 @@ import scala.scalajs.concurrent.JSExecutionContext.Implicits.queue
 import scala.scalajs.js
 import scala.scalajs.js.typedarray.Uint8Array
 
-/** Markdown / HTML / Word / ZIP（Notion・Confluence の書き出しも）の取り込み（旧 ui/importer.ts・editor/markdown.ts の prepareImport） */
+/** Markdown / HTML / Word / ZIP（Notion・Confluence の書き出しも）の取り込み */
 object Importer {
 
   import Dom.*

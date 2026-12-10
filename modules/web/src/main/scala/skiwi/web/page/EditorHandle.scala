@@ -4,7 +4,7 @@ import io.circe.*
 import scala.scalajs.js
 
 /**
- * エディタ（JS の editor モジュールの create が返す handle）. 旧 components/Editor.vue の公開している操作.
+ * エディタ（JS の editor モジュールの create が返す handle）.
  * JS の値と circe の JSON の行き来もここで行う.
  */
 final class EditorHandle(val h: js.Dynamic) {

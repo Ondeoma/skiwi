@@ -7,7 +7,7 @@ import scala.concurrent.Future
 import scala.scalajs.concurrent.JSExecutionContext.Implicits.queue
 import scala.scalajs.js
 
-// ユーザーマニュアル（help/chapters/*.md）の章・目次・検索（旧 help/manual.ts）.
+// ユーザーマニュアル（help/chapters/*.md）の章・目次・検索.
 // Markdown の読み込みと HTML 化だけは JS（JsModule "help" の files・render）.
 // 正規表現は元の TS と同じ動き（\s が全角空白も含むなど）にするため JS の RegExp を使う.
 

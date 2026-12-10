@@ -7,6 +7,9 @@ import doobie.*
 import doobie.implicits.*
 import doobie.postgres.implicits.*
 
+import sbirds.shared.AppError
+import skiwi.core.ErrorCode
+
 import java.time.Instant
 import java.util.UUID
 
@@ -121,7 +124,7 @@ final class ShareStore(xa: Transactor[IO]) extends TxStore(xa) {
     tx((fr"select" ++ cols ++ fr"where s.page_id = $pageId").query[PageShare].option)
 
   /** 公開する（既に公開中なら設定だけ変える。リンクは変わらない）。 */
-  def upsert(pageId: UUID, token: String, by: UUID, u: ShareUpdate): IO[Either[String, PageShare]] = {
+  def upsert(pageId: UUID, token: String, by: UUID, u: ShareUpdate): IO[Either[AppError, PageShare]] = {
     val inc = u.includeChildren.getOrElse(true)
     val sets = List(
       u.includeChildren.map(v => fr"include_children = $v"),
@@ -151,7 +154,7 @@ final class ShareStore(xa: Transactor[IO]) extends TxStore(xa) {
            on conflict (page_id) do update set""" ++ setAll
     tx(ins.update.run *> (fr"select" ++ cols ++ fr"where s.page_id = $pageId").query[PageShare].unique)
       .map(Right(_))
-      .recover { case e: java.sql.SQLException if e.getSQLState == "23505" => Left("slug_taken") }
+      .recover { case e: java.sql.SQLException if e.getSQLState == "23505" => Left(AppError(ErrorCode.ShareSlugTaken)) }
   }
 
   /** 公開中のページの一覧（管理者用。削除済みのページ・ワークスペースは除く）。 */
@@ -286,8 +289,10 @@ final class ShareStore(xa: Transactor[IO]) extends TxStore(xa) {
     )
   )
 
-  /** 公開版のページ（現在の公開範囲にあるものだけ。並びは現在の公開範囲の順）。ページのURL名は現在のもの。 */
-  /** 公開版のページの一覧（固定した時点のタイトルなど。本文は guestContents で必要な分だけ読む）。いまの公開範囲 live にあるものだけ */
+  /**
+   * 公開版のページの一覧（固定した時点のタイトルなど。本文は pubContents で必要な分だけ読む）。
+   * いまの公開範囲 live にあるものだけで、並びは live の順。ページのURL名は現在のもの
+   */
   def pubPages(s: PageShare, live: List[SharedPage]): IO[List[SharedPage]] = tx {
     sql"""select page_id, parent_id, position, title, icon, updated_at
           from page_share_pub where share_page_id = ${s.pageId}"""
@@ -348,8 +353,8 @@ final class ShareStore(xa: Transactor[IO]) extends TxStore(xa) {
   def pageSlug(pageId: UUID): IO[Option[String]] =
     tx(sql"select guest_slug from page where id = $pageId".query[Option[String]].option.map(_.flatten))
 
-  /** Left("slug_taken"): 同じワークスペースで使用中 */
-  def setPageSlug(pageId: UUID, slug: Option[String]): IO[Either[String, Unit]] =
+  /** Left(ShareSlugTaken): 同じワークスペースで使用中 */
+  def setPageSlug(pageId: UUID, slug: Option[String]): IO[Either[AppError, Unit]] =
     tx(sql"update page set guest_slug = $slug where id = $pageId".update.run).as(Right(()))
-      .recover { case e: java.sql.SQLException if e.getSQLState == "23505" => Left("slug_taken") }
+      .recover { case e: java.sql.SQLException if e.getSQLState == "23505" => Left(AppError(ErrorCode.ShareSlugTaken)) }
 }

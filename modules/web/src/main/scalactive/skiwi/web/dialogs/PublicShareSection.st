@@ -104,9 +104,9 @@ def setStarts(s: State, p: Props, v: String): Unit = set(s, p, "startsAt", Dlg.f
 def setExpiry(s: State, p: Props, v: String): Unit = set(s, p, "expiresAt", Dlg.fromLocal(v).asJson)
 
 def setPassword(s: State, p: Props): Unit =
-  Dialog.prompt("閲覧用のパスワード（4文字以上）", "", okLabel = "設定", placeholder = "ゲストに別の手段で伝えてください").foreach {
+  Dialog.prompt("閲覧用のパスワード（8文字以上）", "", okLabel = "設定", placeholder = "ゲストに別の手段で伝えてください").foreach {
     case None => ()
-    case Some(pw) if pw.length < 4 => p.onError("パスワードは4文字以上にしてください")
+    case Some(pw) if pw.length < 8 => p.onError("パスワードは8文字以上にしてください")
     case Some(pw) => set(s, p, "password", pw.asJson)
   }
 

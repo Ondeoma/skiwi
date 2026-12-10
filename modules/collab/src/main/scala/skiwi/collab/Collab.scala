@@ -194,14 +194,14 @@ private final class Conn(
 final class Collab(
   store: Store,
   docs: DocStore,
-  sessions: SessionAuth,
+  protected val sessions: SessionAuth,
   ops: Option[OpsStore] = None,
   cfg: CollabConfig = CollabConfig(),
   bus: Option[PgBus] = None,
   cluster: Option[ClusterManager] = None,
   wsClient: Option[WSClient[IO]] = None,
   /** 本文に新しくメンションが書かれたとき（ページ、メンションされた人、そのとき編集していた人） */
-  onMentions: (UUID, Set[UUID], Set[UUID]) => IO[Unit] = (_, _, _) => IO.unit) extends Http4sDsl[IO] {
+  onMentions: (UUID, Set[UUID], Set[UUID]) => IO[Unit] = (_, _, _) => IO.unit) extends skiwi.api.RouteSupport {
 
   def routes(wsb: WebSocketBuilder[IO]): HttpRoutes[IO] = HttpRoutes.of[IO] {
     // 運用確認用（管理者のみ）: このノード、生存ノード、指定ページの担当ノード、このノードで開いているページ数
@@ -210,25 +210,22 @@ final class Collab(
   }
 
   private def getAdminCluster(req: Request[IO]): IO[Response[IO]] =
-    sessions.fromRequest(req).flatMap {
-      case Some(s) if s.isAdmin =>
-        val page = req.uri.query.params.get("page").flatMap(uuidOpt)
-        for {
-          alive <- cluster.fold(IO.pure(List.empty[ClusterNode]))(_.aliveNodes)
-          owner <- page.flatTraverse(p => cluster.flatTraverse(_.ownerOf(p)))
-          rooms <- registry.get.map(_.size)
-          cs <- conns.get.map(_.size)
-          body = _root_.io.circe.Json.obj(
-            "node" -> _root_.io.circe.Json.fromString(nodeId),
-            "alive" -> _root_.io.circe.Json.arr(alive.map(n => _root_.io.circe.Json.fromString(n.id))*),
-            "owner" -> owner.fold(_root_.io.circe.Json.Null)(o => _root_.io.circe.Json.fromString(o.id)),
-            "openPages" -> _root_.io.circe.Json.fromInt(rooms),
-            "connections" -> _root_.io.circe.Json.fromInt(cs)
-          )
-          resp <- Ok(body.noSpaces, org.http4s.headers.`Content-Type`(MediaType.application.json))
-        } yield resp
-      case Some(_) => Errors.respond(ErrorCode.AdminOnly)
-      case None => Errors.respond(ErrorCode.NotLoggedIn)
+    admin(req) { _ =>
+      val page = req.uri.query.params.get("page").flatMap(uuidOpt)
+      for {
+        alive <- cluster.fold(IO.pure(List.empty[ClusterNode]))(_.aliveNodes)
+        owner <- page.flatTraverse(p => cluster.flatTraverse(_.ownerOf(p)))
+        rooms <- registry.get.map(_.size)
+        cs <- conns.get.map(_.size)
+        body = _root_.io.circe.Json.obj(
+          "node" -> _root_.io.circe.Json.fromString(nodeId),
+          "alive" -> _root_.io.circe.Json.arr(alive.map(n => _root_.io.circe.Json.fromString(n.id))*),
+          "owner" -> owner.fold(_root_.io.circe.Json.Null)(o => _root_.io.circe.Json.fromString(o.id)),
+          "openPages" -> _root_.io.circe.Json.fromInt(rooms),
+          "connections" -> _root_.io.circe.Json.fromInt(cs)
+        )
+        resp <- Ok(body.noSpaces, org.http4s.headers.`Content-Type`(MediaType.application.json))
+      } yield resp
     }
 
   private def getWsPage(req: Request[IO], pageId: UUID, wsb: WebSocketBuilder[IO]): IO[Response[IO]] =
@@ -399,6 +396,7 @@ final class Collab(
                 authors,
                 cfg.versionEvery
               )
+              _ <- checkCompaction(room.pageId, c, update, doc).start
               // 新しいスナップショットはこのクライアントの状態そのもの
               _ <- c.delivered.update(d => (d -- known).add(Item.Snap(res.snapshotId)))
               _ <- room.sinceSnapshot.update(n => math.max(0, n - res.removedUpdates))
@@ -411,6 +409,24 @@ final class Collab(
             } yield ())
         }
     }
+  }
+
+  /**
+   * 圧縮の応答の本文（JSON. 検索・ゲスト向けの表示・API に使う）が、同じ応答の Yjs の状態と合っているかを確かめ、
+   * 食い違えばログに出す（保存は止めない）。本文はクライアントが作るので、細工したクライアントを見つけるため。
+   * 比べるのは最上位のブロックの種類の並びだけ（属性の細かな違いでは知らせない）。
+   */
+  private def checkCompaction(pageId: UUID, c: Conn, update: ByteVector, doc: _root_.io.circe.Json): IO[Unit] = {
+    def types(js: Iterable[_root_.io.circe.Json]): Vector[String] =
+      js.toVector.map(_.hcursor.get[String]("type").getOrElse(""))
+    IO(skiwi.ydoc.YEdit.load(Seq(update.toArray)).json).timeout(10.seconds).flatMap { blocks =>
+      val sent = types(doc.hcursor.downField("content").focus.flatMap(_.asArray).getOrElse(Vector.empty))
+      val actual = types(blocks)
+      IO.whenA(sent != actual)(sbirds.observe.Log.report(
+        ErrorCode.CollabCompactMismatch,
+        s"client ${c.id} (user ${c.userId}) on $pageId: json ${sent.size} blocks, ydoc ${actual.size} blocks"
+      ))
+    }.handleError(_ => ())
   }
 
   /** ウォッチしている人へ更新通知を積む（送信はワーカーがまとめて行う）。 */

@@ -23,14 +23,18 @@ import java.util.{HexFormat, UUID}
 final case class AttachmentDto(id: UUID, url: String, filename: String, contentType: String, size: Long)
   derives Encoder.AsObject
 
-/** 添付ファイルのアップロード(要Edit)とダウンロード(要View)。実体はS3互換ストレージ。 */
+/**
+ * 添付ファイルのアップロード(要Edit)とダウンロード(要View)。実体はS3互換ストレージ。
+ * maxBytes: 1ファイルの上限。workspaceQuota: ワークスペースごとの合計の上限（ゴミ箱の分も数える. 0 は上限なし）
+ */
 final class AttachmentRoutes(protected val store: Store,
                              attachments: AttachmentStore,
                              blobs: Option[BlobStore],
                              protected val sessions: SessionAuth,
                              maxBytes: Long = 100L * 1024 * 1024,
                              audit: Option[Audit] = None,
-                             indexer: Option[AttachmentIndexer] = None) extends PageRouteSupport {
+                             indexer: Option[AttachmentIndexer] = None,
+                             workspaceQuota: Long = 0) extends PageRouteSupport {
 
   val routes: HttpRoutes[IO] = HttpRoutes.of[IO] {
 
@@ -40,7 +44,7 @@ final class AttachmentRoutes(protected val store: Store,
 
   private def postPageAttachments(req: Request[IO], pageId: UUID): IO[Response[IO]] =
     withPage(req, pageId, Role.Edit) {
-      (s, _, _) =>
+      (s, page, _) =>
         blobs match {
           case None => err(ErrorCode.AttachmentStorageNotConfigured)
           case Some(blobStore) =>
@@ -82,46 +86,49 @@ final class AttachmentRoutes(protected val store: Store,
                           case Right(size) =>
                             val id = UUID.randomUUID()
                             val key = s"pages/$pageId/$id"
-                            for {
-                              _ <- sbirds.observe.Telemetry.span(
-                                "attachment.store",
-                                "content.type" -> ctype
-                              )(blobStore.put(key, tmp, ctype))
-                              a <- attachments.insert(
-                                id,
-                                pageId,
-                                key,
-                                filename,
-                                ctype,
-                                size,
-                                HexFormat.of().formatHex(md.digest()),
-                                s.user.id
-                              )
-                              _ <- audit.traverse_(_.log(
-                                s,
-                                "attachment.upload",
-                                "attachment",
-                                a.id,
-                                io.circe.Json.obj(
-                                  "pageId" -> io.circe.Json.fromString(pageId.toString),
-                                  "filename" -> io.circe.Json.fromString(a.filename),
-                                  "size" -> io.circe.Json.fromLong(a.size)
+                            withinQuota(page.workspaceId, size).ifM(
+                              for {
+                                _ <- sbirds.observe.Telemetry.span(
+                                  "attachment.store",
+                                  "content.type" -> ctype
+                                )(blobStore.put(key, tmp, ctype))
+                                a <- attachments.insert(
+                                  id,
+                                  pageId,
+                                  key,
+                                  filename,
+                                  ctype,
+                                  size,
+                                  HexFormat.of().formatHex(md.digest()),
+                                  s.user.id
                                 )
-                              ))
-                              _ <- indexer.traverse_(_.kick(a)) // 検索用に中の文字を取り出す（裏で）
-                              _ <- sbirds.observe.Metrics.count(
-                                "skiwi.attachments.uploaded",
-                                "type" -> ctype.takeWhile(_ != '/')
-                              )
-                              _ <- sbirds.observe.Metrics.add("skiwi.attachments.bytes", size)
-                              r <- Created(AttachmentDto(
-                                a.id,
-                                s"/api/attachments/${a.id}",
-                                a.filename,
-                                a.contentType,
-                                a.size
-                              ))
-                            } yield r
+                                _ <- audit.traverse_(_.log(
+                                  s,
+                                  "attachment.upload",
+                                  "attachment",
+                                  a.id,
+                                  io.circe.Json.obj(
+                                    "pageId" -> io.circe.Json.fromString(pageId.toString),
+                                    "filename" -> io.circe.Json.fromString(a.filename),
+                                    "size" -> io.circe.Json.fromLong(a.size)
+                                  )
+                                ))
+                                _ <- indexer.traverse_(_.kick(a)) // 検索用に中の文字を取り出す（裏で）
+                                _ <- sbirds.observe.Metrics.count(
+                                  "skiwi.attachments.uploaded",
+                                  "type" -> ctype.takeWhile(_ != '/')
+                                )
+                                _ <- sbirds.observe.Metrics.add("skiwi.attachments.bytes", size)
+                                r <- Created(AttachmentDto(
+                                  a.id,
+                                  s"/api/attachments/${a.id}",
+                                  a.filename,
+                                  a.contentType,
+                                  a.size
+                                ))
+                              } yield r,
+                              err(ErrorCode.AttachmentQuotaExceeded)
+                            )
                         }
                       }
                   }
@@ -136,6 +143,10 @@ final class AttachmentRoutes(protected val store: Store,
             }
         }
     }
+
+  private def withinQuota(wsId: UUID, size: Long): IO[Boolean] =
+    if workspaceQuota <= 0 then IO.pure(true)
+    else attachments.usedInWorkspace(wsId).map(_ + size <= workspaceQuota)
 
   private def getAttachment(req: Request[IO], id: UUID): IO[Response[IO]] =
     attachments.get(id).flatMap {

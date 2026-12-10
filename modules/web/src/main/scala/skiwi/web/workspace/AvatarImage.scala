@@ -6,7 +6,7 @@ import scala.concurrent.{Future, Promise}
 import scala.scalajs.concurrent.JSExecutionContext.Implicits.queue
 import scala.scalajs.js
 
-/** 自分のアイコンにする画像の加工（旧 ui/avatar.ts の squareImage. 画像がないときの丸の色は parts/Avatar.st の colorOf） */
+/** 自分のアイコンにする画像の加工 */
 object AvatarImage {
 
   val Size = 256

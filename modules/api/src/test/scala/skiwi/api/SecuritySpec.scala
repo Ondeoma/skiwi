@@ -142,7 +142,7 @@ class SecuritySpec extends CatsEffectSuite {
   }
 
   test("外へ接続するクライアントは、名前を引いた先が社内のアドレスなら接続しない（確かめたアドレスにそのまま接続する）") {
-    NetGuard.client(NetGuard.Policy.of(false)).use { c =>
+    NetGuard.client(NetGuard.Policy.publicOnly).use { c =>
       List(
         "http://127.0.0.1:9/",
         "http://localhost:9/",

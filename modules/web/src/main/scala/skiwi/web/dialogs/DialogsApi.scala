@@ -173,7 +173,7 @@ final case class Backup(id: String,
 final case class BackupList(config: Option[BackupConfig], backups: List[Backup], storage: Boolean)
   derives Codec.AsObject
 
-/** reason: missing / deleted / no_access */
+/** reason: missing（存在しない・閲覧できない）/ deleted */
 final case class BrokenLink(sourceId: String,
                             sourceTitle: String,
                             targetId: String,

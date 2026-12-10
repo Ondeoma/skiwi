@@ -10,7 +10,7 @@ import scala.scalajs.concurrent.JSExecutionContext.Implicits.queue
 /** 複製の結果: 複製したページ（起点）とワークスペース、本文を複製できなかったページの数 */
 final case class Duplicated(rootId: String, workspaceId: String, failed: Int)
 
-/** ページの複製（旧 ui/duplicate.ts） */
+/** ページの複製 */
 object Duplicate {
 
   private val Uuid = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"

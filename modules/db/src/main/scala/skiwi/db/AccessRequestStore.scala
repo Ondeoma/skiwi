@@ -2,6 +2,7 @@ package skiwi.db
 
 import sbirds.db.*
 import cats.effect.*
+import cats.syntax.all.*
 import doobie.*
 import doobie.implicits.*
 import doobie.postgres.implicits.*
@@ -25,15 +26,24 @@ final class AccessRequestStore(xa: Transactor[IO]) extends TxStore(xa) {
   private val cols =
     fr"r.id, r.page_id, r.user_id, u.name, u.email, r.role, r.message, r.status, r.created_at from access_request r join app_user u on u.id = r.user_id"
 
-  /** 申請する。未処理の申請があれば内容を更新する。戻り値: (申請, 新しく作ったか) */
-  def create(pageId: UUID, userId: UUID, role: String, message: Option[String]): IO[(AccessRequest, Boolean)] = tx {
-    sql"""insert into access_request (page_id, user_id, role, message) values ($pageId, $userId, $role, $message)
-          on conflict (page_id, user_id) where status = 'pending' do update set role = excluded.role, message = excluded.message
-          returning id, (xmax = 0)""".query[(UUID, Boolean)].unique.flatMap {
-      (id, inserted) =>
-        (fr"select" ++ cols ++ fr"where r.id = $id").query[AccessRequest].unique.map(_ -> inserted)
+  /**
+   * 申請する。未処理の申請があれば内容を更新する。戻り値: (申請, 新しく作ったか)。
+   * ページが無い・削除済みのとき、同じ人の申請を却下してから RetryAfterDenied 経たないうちは作らない（None）
+   */
+  def create(pageId: UUID, userId: UUID, role: String, message: Option[String]): IO[Option[(AccessRequest, Boolean)]] =
+    tx {
+      sql"""insert into access_request (page_id, user_id, role, message)
+            select $pageId, $userId, $role, $message
+            where exists(select 1 from page where id = $pageId and deleted_at is null)
+              and not exists(select 1 from access_request where page_id = $pageId and user_id = $userId and status = 'denied'
+                               and decided_at > now() - make_interval(hours => ${AccessRequestStore.RetryAfterDeniedHours}))
+            on conflict (page_id, user_id) where status = 'pending' do update set role = excluded.role, message = excluded.message
+            returning id, (xmax = 0)""".query[(UUID, Boolean)].option.flatMap {
+        case None => none[(AccessRequest, Boolean)].pure[ConnectionIO]
+        case Some((id, inserted)) =>
+          (fr"select" ++ cols ++ fr"where r.id = $id").query[AccessRequest].unique.map(r => Some(r -> inserted))
+      }
     }
-  }
 
   def get(id: UUID): IO[Option[AccessRequest]] =
     tx((fr"select" ++ cols ++ fr"where r.id = $id").query[AccessRequest].option)
@@ -60,4 +70,10 @@ final class AccessRequestStore(xa: Transactor[IO]) extends TxStore(xa) {
       Option[UUID],
       Option[UUID]
     )].option.map(_.toList.flatMap((a, b) => List(a, b).flatten).distinct))
+}
+
+object AccessRequestStore {
+
+  /** 却下された人が、同じページにまた申請できるまでの時間 */
+  val RetryAfterDeniedHours = 24
 }

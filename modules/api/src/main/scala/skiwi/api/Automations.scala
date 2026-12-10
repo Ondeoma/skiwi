@@ -121,16 +121,23 @@ final class Automations(rules: AutomationStore,
                   Json.obj("text" -> message.asJson, "rule" -> r.name.asJson, "actor" -> ev.actor.asJson).noSpaces
                 ).void
             }
+          // 権限を絞ったページ・保護中のページは変えない（ルールを作った人が見られない・編集できないことがあるため）
           case Some("set_status") =>
-            store.setPageMeta(ev.pageId, None, Some(s("status").filter(UpdatePageReq.Statuses))).void
+            rules.protectedPage(ev.pageId).ifM(
+              IO.unit,
+              store.setPageMeta(ev.pageId, None, Some(s("status").filter(UpdatePageReq.Statuses))).void
+            )
           case Some("add_label") =>
             s("label").fold(IO.unit)(l =>
-              store.labels(ev.pageId).flatMap(cur =>
-                if cur.exists(_.equalsIgnoreCase(l)) then IO.unit
-                else store.setLabels(ev.pageId, Labels.normalize(cur :+ l))
+              rules.protectedPage(ev.pageId).ifM(
+                IO.unit,
+                store.labels(ev.pageId).flatMap(cur =>
+                  if cur.exists(_.equalsIgnoreCase(l)) then IO.unit
+                  else store.setLabels(ev.pageId, Labels.normalize(cur :+ l))
+                )
               )
             )
-          case other => IO.raiseError(new IllegalArgumentException(s"unknown action: $other"))
+          case other => IO.raiseError(new IllegalArgumentException(s"動作の種類が正しくありません: ${other.getOrElse("")}"))
         }
       }
     }

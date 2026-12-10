@@ -96,7 +96,7 @@ object DatabaseSchema {
         case "checkbox" => v.asBoolean.map(Json.fromBoolean).toRight(s"${p.name}: true か false を指定してください")
         case "date" => v.asString.filter(s => Either.catchNonFatal(LocalDate.parse(s)).isRight).map(
             Json.fromString
-          ).toRight(s"${p.name}: date (YYYY-MM-DD) expected")
+          ).toRight(s"${p.name}: 日付（YYYY-MM-DD）で入力してください")
         case "select" => v.asString.filter(p.options).map(Json.fromString).toRight(s"${p.name}: 選択肢にない値です")
         case "multi_select" =>
           v.asArray.map(_.flatMap(_.asString).distinct).filter(xs => xs.forall(p.options) && xs.size <= 100).map(xs =>

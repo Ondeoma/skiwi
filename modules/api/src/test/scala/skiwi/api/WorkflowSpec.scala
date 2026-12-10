@@ -41,7 +41,7 @@ class WorkflowSpec extends DbSuite {
       for {
         _ <- Resource.eval(Database.migrate(c))
         xa <- Database.transactor(c)
-        http <- NetGuard.client(NetGuard.Policy.of(true))
+        http <- NetGuard.client(NetGuard.Policy.allowAll)
       } yield {
         val store = new Store(xa)
         val ops = new OpsStore(xa)

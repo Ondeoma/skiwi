@@ -37,12 +37,6 @@ def safeReturnTo(raw: Option[String]): Option[String] = raw.map(_.trim).filter(_
       p.length <= 2000 && Uri.fromString(p).isRight)(p)
 }
 
-/** 接続元のアドレス。ロードバランサー（HAProxy の option forwardfor）が X-Forwarded-For の最後に付けたもの、なければ TCP の接続元 */
-def clientAddress(req: Request[IO]): String =
-  req.headers.get(org.typelevel.ci.CIString("X-Forwarded-For")).flatMap(_.toList.lastOption)
-    .flatMap(_.value.split(',').lastOption).map(_.trim).filter(_.nonEmpty)
-    .orElse(req.remoteAddr.map(_.toString)).getOrElse("-")
-
 /** 名前（前後の空白を除いて1〜max文字）。正しくなければ None */
 def validName(raw: String, max: Int = 100): Option[String] = Some(raw.trim).filter(n => n.nonEmpty && n.length <= max)
 
@@ -104,6 +98,14 @@ trait RouteSupport extends sbirds.http.RouteHelpers {
     sessions.fromRequest(req).flatMap(_.fold(err(ErrorCode.NotLoggedIn))(s =>
       sbirds.observe.Telemetry.withUser(s.user.id.toString, s.user.name)(f(s))
     ))
+
+  /**
+   * 画面のログイン（Cookie のセッション）だけ。API トークンでは denied で断る
+   * （トークンの管理・連携先のトークンを使う操作など、トークンが漏れたときに被害を広げないため）。
+   */
+  protected def sessionOnly(req: Request[IO], denied: ErrorCode = ErrorCode.SessionOnly)(
+    f: AuthSession => IO[Response[IO]]): IO[Response[IO]] =
+    authed(req)(s => if s.via == AuthVia.Session then f(s) else err(denied))
 
   /** 管理者のみ（それ以外は 403）。 */
   protected def admin(req: Request[IO])(f: AuthSession => IO[Response[IO]]): IO[Response[IO]] =

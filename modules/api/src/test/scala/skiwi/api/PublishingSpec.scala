@@ -264,24 +264,24 @@ class PublishingSpec extends DbSuite {
         _ <- setText(p.id, "この製品は 社内の手続きを 楽にします。", o.user.id, List(img))
         (_, sh) <- call(Some(ot), Method.PUT, s"/api/pages/${p.id}/share", Some(Json.obj()))
         token = sh.hcursor.get[String]("token").toOption.get
-        h1 <- env.shares.headFor(token, None)
+        h1 <- env.shares.guests.headFor(token, None)
         (_, _) <- call(
           Some(ot),
           Method.PUT,
           s"/api/pages/${p.id}/share",
           Some(Json.obj("indexable" -> true.asJson, "description" -> "説明文です".asJson))
         )
-        h2 <- env.shares.headFor(token, None)
+        h2 <- env.shares.guests.headFor(token, None)
         sitemap <-
           env.app.run(Request[IO](Method.GET, Uri.unsafeFromString("/sitemap.xml"))).flatMap(_.bodyText.compile.string)
         (_, _) <-
           call(Some(ot), Method.PUT, s"/api/pages/${p.id}/share", Some(Json.obj("password" -> "secret-pw".asJson)))
-        h3 <- env.shares.headFor(token, None)
+        h3 <- env.shares.guests.headFor(token, None)
         sitemap2 <-
           env.app.run(Request[IO](Method.GET, Uri.unsafeFromString("/sitemap.xml"))).flatMap(_.bodyText.compile.string)
-        hNone <- env.shares.headFor("no-such-link", None)
+        hNone <- env.shares.guests.headFor("no-such-link", None)
       } yield {
-        val out1 = env.shares.renderHead(html, h1)
+        val out1 = env.shares.guests.renderHead(html, h1)
         assert(out1.contains("<title>製品紹介 &lt;ベータ&gt; - skiwi</title>"), out1)
         assert(out1.contains("""<meta name="robots" content="noindex, nofollow">"""), out1)
         assert(out1.contains("""<meta property="og:description" content="この製品は 社内の手続きを 楽にします。">"""), out1)
@@ -291,14 +291,14 @@ class PublishingSpec extends DbSuite {
           ),
           out1
         )
-        val out2 = env.shares.renderHead(html, h2)
+        val out2 = env.shares.guests.renderHead(html, h2)
         assert(!out2.contains("noindex"), out2)
         assert(out2.contains("""content="説明文です""""), out2)
         assert(sitemap.startsWith("<?xml"), sitemap)
         assert(sitemap.contains(s"<loc>https://skiwi.example.com/s/$token</loc>"), sitemap)
         assertEquals(h3, None) // パスワード付きは内容を出さない
         assert(!sitemap2.contains(token))
-        assert(env.shares.renderHead(html, hNone).contains("noindex"))
+        assert(env.shares.guests.renderHead(html, hNone).contains("noindex"))
       }
     }
   }

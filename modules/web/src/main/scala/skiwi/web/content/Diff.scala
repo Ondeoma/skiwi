@@ -4,7 +4,7 @@ import skiwi.web.page.{DiffPiece, DiffRow}
 
 import scala.collection.mutable.ArrayBuffer
 
-/** 版の差分（ブロック単位の差分と、変更されたブロック内の文字単位の差分. 旧 editor/diff.ts） */
+/** 版の差分（ブロック単位の差分と、変更されたブロック内の文字単位の差分） */
 object Diff {
 
   private enum Op[T] {

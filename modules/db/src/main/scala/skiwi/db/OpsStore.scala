@@ -93,8 +93,10 @@ final case class TaskRow(pageId: UUID,
                          pageIcon: Option[String],
                          workspaceId: UUID)
 
-/** 運用系の永続化: APIトークン、監査ログ、ウォッチ、メールアウトボックス、ディレクトリ検索。 */
-/** onNotified: 画面内の通知を作ったあと（コミット後）に裏で呼ぶ（プッシュ通知を送る）。失敗しても通知の作成は取り消さない */
+/**
+ * 運用系の永続化: APIトークン、監査ログ、ウォッチ、メールアウトボックス、ディレクトリ検索。
+ * onNotified: 画面内の通知を作ったあと（コミット後）に裏で呼ぶ（プッシュ通知を送る）。失敗しても通知の作成は取り消さない
+ */
 final class OpsStore(xa: Transactor[IO], onNotified: List[Notified] => IO[Unit] = _ => IO.unit) extends TxStore(xa) {
 
   // ---------------------------------------------------------------- ユーザーのアイコン

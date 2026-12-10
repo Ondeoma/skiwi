@@ -4,7 +4,7 @@ import sbirds.storage.MemoryBlobStore
 
 import sbirds.db.*
 import cats.effect.*
-import cats.syntax.semigroupk.*
+import cats.syntax.all.*
 import fs2.Stream
 import io.circe.Json
 import io.circe.syntax.*
@@ -24,7 +24,12 @@ class ShareRoutesSpec extends DbSuite {
 
   private val apiCfg = ApiConfig(adminGroups = Set.empty, cookieSecure = false)
 
-  final case class Env(store: Store, docs: DocStore, app: HttpApp[IO], disabled: HttpApp[IO], smallUpload: HttpApp[IO])
+  final case class Env(store: Store,
+                       docs: DocStore,
+                       app: HttpApp[IO],
+                       disabled: HttpApp[IO],
+                       smallUpload: HttpApp[IO],
+                       quotaUpload: HttpApp[IO])
 
   private val res: Resource[IO, Env] = cfg match {
     case None => Resource.eval(IO.raiseError[Env](new IllegalStateException("TEST_DATABASE_URL not set")))
@@ -45,12 +50,14 @@ class ShareRoutesSpec extends DbSuite {
           new ShareRoutes(store, shares, docs, attSt, attach, sess, audit, new SharedCounter(xa), on)
         val api = new ApiRoutes(store, docs, ops, sess, audit, IO.unit, Some(shares))
         val small = new AttachmentRoutes(store, attSt, Some(new MemoryBlobStore), sess, maxBytes = 1024)
+        val quota = new AttachmentRoutes(store, attSt, Some(new MemoryBlobStore), sess, workspaceQuota = 5)
         Env(
           store,
           docs,
           (share(true).routes <+> attach.routes <+> api.routes).orNotFound,
           share(false).routes.orNotFound,
-          (small.routes <+> api.routes).orNotFound
+          (small.routes <+> api.routes).orNotFound,
+          (quota.routes <+> api.routes).orNotFound
         )
       }
   }
@@ -80,7 +87,7 @@ class ShareRoutesSpec extends DbSuite {
     )
   }
 
-  private def upload(token: String, pageId: UUID): IO[UUID] =
+  private def uploadTo(app: HttpApp[IO], token: String, pageId: UUID): IO[Response[IO]] =
     Multiparts.forSync[IO].flatMap { mps =>
       val part = Part.fileData[IO](
         "file",
@@ -91,9 +98,14 @@ class ShareRoutesSpec extends DbSuite {
       mps.multipart(Vector(part)).flatMap { mp =>
         val req = Request[IO](Method.POST, Uri.unsafeFromString(s"/api/pages/$pageId/attachments"))
           .withEntity(mp).putHeaders(mp.headers).addCookie("skiwi_session", token)
-        env.app.run(req).flatMap(_.as[Json]).map(j => UUID.fromString(j.hcursor.get[String]("id").toOption.get))
+        app.run(req)
       }
     }
+
+  private def upload(token: String, pageId: UUID): IO[UUID] =
+    uploadTo(env.app, token, pageId).flatMap(_.as[Json]).map(j =>
+      UUID.fromString(j.hcursor.get[String]("id").toOption.get)
+    )
 
   private def ids(j: Json): List[String] =
     j.hcursor.get[List[Json]]("pages").toOption.get.map(_.hcursor.get[String]("id").toOption.get)
@@ -245,6 +257,88 @@ class ShareRoutesSpec extends DbSuite {
           }
         }
       } yield assertEquals(st, Status.PayloadTooLarge)
+    }
+  }
+
+  test("パスワードの試行は、X-Forwarded-For を変えても接続元ごとの上限で止まる（TRUSTED_PROXIES のないとき）") {
+    run {
+      for {
+        (owner, ot) <- user("brute-owner")
+        ws <- env.store.createWorkspace("総当たり", owner.user.id)
+        p <- env.store.createPage(ws.id, None, Placement.Last, "p", None, owner.user.id).map(_.toOption.get)
+        (short, _, _) <-
+          call(Some(ot), Method.PUT, s"/api/pages/${p.id}/share", Some(Json.obj("password" -> "1234567".asJson)))
+        _ = assertEquals(short, Status.BadRequest) // 8文字未満
+        (_, sh, _) <-
+          call(Some(ot), Method.PUT, s"/api/pages/${p.id}/share", Some(Json.obj("password" -> "正しいパスワード".asJson)))
+        token = sh.hcursor.get[String]("token").toOption.get
+        statuses <- (1 to 11).toList.traverse { i =>
+          val req = Request[IO](Method.POST, Uri.unsafeFromString(s"/api/public/$token/unlock"))
+            .withEntity(Json.obj("password" -> "違うパスワード".asJson))
+            .putHeaders(Header.Raw(org.typelevel.ci.CIString("X-Forwarded-For"), s"203.0.113.$i"))
+          env.app.run(req).map(_.status)
+        }
+      } yield {
+        assertEquals(statuses.take(10).distinct, List(Status.Forbidden))
+        assertEquals(statuses.last, Status.TooManyRequests)
+      }
+    }
+  }
+
+  test("ゲストに渡す本文から、メンションの ID・コメントの印・起点の親を外す") {
+    run {
+      for {
+        (owner, ot) <- user("guest-strip")
+        ws <- env.store.createWorkspace("伏せる", owner.user.id)
+        parent <- env.store.createPage(ws.id, None, Placement.Last, "非公開の親", None, owner.user.id).map(_.toOption.get)
+        p <- env.store.createPage(ws.id, Some(parent.id), Placement.Last, "公開", None, owner.user.id).map(_.toOption.get)
+        content = Json.obj(
+          "type" -> "doc".asJson,
+          "content" -> Json.arr(Json.obj(
+            "type" -> "paragraph".asJson,
+            "content" -> Json.arr(
+              Json.obj(
+                "type" -> "mention".asJson,
+                "attrs" -> Json.obj("userId" -> owner.user.id.toString.asJson, "label" -> "持ち主".asJson)
+              ),
+              Json.obj(
+                "type" -> "text".asJson,
+                "text" -> "本文".asJson,
+                "marks" -> Json.arr(
+                  Json.obj("type" -> "comment".asJson, "attrs" -> Json.obj("anchorId" -> "a1".asJson)),
+                  Json.obj("type" -> "bold".asJson)
+                )
+              )
+            )
+          ))
+        )
+        _ <- env.docs.saveCompaction(p.id, Array[Byte](0, 0), content, "本文", Set.empty, Set.empty, owner.user.id)
+        (_, sh, _) <- call(Some(ot), Method.PUT, s"/api/pages/${p.id}/share", Some(Json.obj()))
+        token = sh.hcursor.get[String]("token").toOption.get
+        (_, tree, _) <- call(None, Method.GET, s"/api/public/$token")
+        (_, page, _) <- call(None, Method.GET, s"/api/public/$token/pages/${p.id}")
+      } yield {
+        assertEquals(tree.hcursor.downField("pages").downN(0).get[Option[String]]("parentId"), Right(None))
+        val inline = page.hcursor.downField("content").downField("content").downN(0).downField("content")
+        assertEquals(inline.downN(0).downField("attrs").get[Option[String]]("userId"), Right(None))
+        assertEquals(inline.downN(0).downField("attrs").get[String]("label"), Right("持ち主"))
+        assertEquals(
+          inline.downN(1).get[List[Json]]("marks").map(_.flatMap(_.hcursor.get[String]("type").toOption)),
+          Right(List("bold"))
+        )
+      }
+    }
+  }
+
+  test("ワークスペースの添付ファイルの合計が上限を超えると断る") {
+    run {
+      for {
+        (owner, ot) <- user("quota-owner")
+        ws <- env.store.createWorkspace("容量", owner.user.id)
+        p <- env.store.createPage(ws.id, None, Placement.Last, "p", None, owner.user.id).map(_.toOption.get)
+        first <- uploadTo(env.quotaUpload, ot, p.id).map(_.status) // 3バイト
+        second <- uploadTo(env.quotaUpload, ot, p.id).map(_.status) // 合計6バイト > 5
+      } yield assertEquals((first, second), (Status.Created, Status.PayloadTooLarge))
     }
   }
 }

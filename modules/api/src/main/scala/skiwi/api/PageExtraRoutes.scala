@@ -28,13 +28,14 @@ final case class TaskDto(pageId: UUID,
                          checked: Boolean,
                          due: Option[java.time.LocalDate]) derives Encoder.AsObject
 
-/** reason: missing（ページが存在しない）| deleted（ゴミ箱）| no_access（閲覧できない）。閲覧できない先のタイトルは出さない */
 /** incoming: 本文からのリンク数（ほかのページから）。lastEditedAt: 本文・タイトルの最終更新 */
 final case class PageHealthDto(page: PageDto,
                                incoming: Long,
                                lastEditedAt: Instant,
                                lastEditor: Option[String],
                                children: Long) derives Encoder.AsObject
+
+/** reason: missing（ページが存在しない、または閲覧できない. 有無を知らせない）| deleted（ゴミ箱. 閲覧できたページだけ） */
 final case class BrokenLinkDto(sourceId: UUID,
                                sourceTitle: String,
                                targetId: UUID,
@@ -167,8 +168,8 @@ final class PageExtraRoutes(protected val store: Store,
       val done = req.uri.query.params.get("done").contains("true")
       for {
         rows <- ops.myTasks(s.user.id, done)
-        okWs <- (store.pagesAccess(rows.map(_.pageId), s).map(_.keySet), wsNames(s)).parTupled
-        (ok, ws) = okWs
+        ok <- store.pagesAccess(rows.map(_.pageId), s).map(_.keySet)
+        ws <- store.workspaceNames(rows.filter(t => ok(t.pageId)).map(_.workspaceId))
         resp <- Ok(rows.filter(t => ok(t.pageId)).map(t =>
           TaskDto(
             t.pageId,
@@ -202,18 +203,12 @@ final class PageExtraRoutes(protected val store: Store,
             ).flatMapN {
               (canSee, deleted) =>
                 Ok(mine.flatMap { r =>
-                  if !r.targetExists then Some(BrokenLinkDto(r.sourceId, r.sourceTitle, r.targetId, None, "missing"))
-                  else if r.targetDeleted then
-                    Some(BrokenLinkDto(
-                      r.sourceId,
-                      r.sourceTitle,
-                      r.targetId,
-                      deleted.get(r.targetId).map(_._1.title),
-                      "deleted"
-                    ))
-                  else if !canSee.contains(r.targetId) then
-                    Some(BrokenLinkDto(r.sourceId, r.sourceTitle, r.targetId, None, "no_access"))
-                  else None
+                  deleted.get(r.targetId) match {
+                    case Some((p, _)) if r.targetDeleted =>
+                      Some(BrokenLinkDto(r.sourceId, r.sourceTitle, r.targetId, Some(p.title), "deleted"))
+                    case _ if r.targetExists && !r.targetDeleted && canSee.contains(r.targetId) => None
+                    case _ => Some(BrokenLinkDto(r.sourceId, r.sourceTitle, r.targetId, None, "missing"))
+                  }
                 })
             }
           }
@@ -229,7 +224,7 @@ final class PageExtraRoutes(protected val store: Store,
             if r.isEmpty then err(ErrorCode.WorkspaceNotFound) else Ok(List.empty[PageHealthDto])
           )
         else
-          (store.pageHealth(id), store.pageMeta(visible.map(_._1.id))).flatMapN {
+          (store.pageHealth(id, visible.map(_._1.id)), store.pageMeta(visible.map(_._1.id))).flatMapN {
             (rows, meta) =>
               val byId = rows.map(r => r.pageId -> r).toMap
               Ok(visible.flatMap((p, r) =>
@@ -268,13 +263,12 @@ final class PageExtraRoutes(protected val store: Store,
       }
     }
 
-  private def wsNames(s: AuthSession): IO[Map[UUID, String]] =
-    store.listWorkspaces(s).map(_.map((w, _) => w.id -> w.name).toMap)
-
   /** 見えるページ（順序は保つ）と、そのワークスペース名。 */
   private def visibleWithWs(s: AuthSession, ids: List[UUID]): IO[List[(PageDto, String)]] =
-    (store.visiblePages(ids, s), wsNames(s)).parMapN((ps, ws) =>
-      ps.flatMap((p, r) => ws.get(p.workspaceId).map(PageDto.of(p, r) -> _))
+    store.visiblePages(ids, s).flatMap(ps =>
+      store.workspaceNames(ps.map(_._1.workspaceId).distinct).map(ws =>
+        ps.flatMap((p, r) => ws.get(p.workspaceId).map(PageDto.of(p, r) -> _))
+      )
     )
 
 }

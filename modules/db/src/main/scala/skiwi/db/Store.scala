@@ -33,7 +33,6 @@ final case class PageMeta(ownerId: Option[UUID], ownerName: Option[String], stat
 /** ページの詳細に付ける情報 */
 final case class PageDetail(meta: PageMeta, database: Boolean, locked: Boolean, fullWidth: Boolean)
 
-/** リンク切れの候補（権限の判定は呼び出し側） */
 /** ページの保護。editors: 保護中も編集できる人（保護した人・所有者は常に編集できる） */
 final case class PageLock(lockedAt: Instant,
                           lockedById: Option[UUID],
@@ -265,6 +264,15 @@ final class Store(xa: Transactor[IO]) extends TxStore(xa) {
       }
     }
   }
+
+  /** ワークスペースの名前（削除されていないもの. 権限の確認なし. 見えるページのワークスペースの名前を出すときに使う） */
+  def workspaceNames(ids: List[UUID]): IO[Map[UUID, String]] =
+    if ids.isEmpty then IO.pure(Map.empty)
+    else {
+      val arr = ids.distinct.toArray
+      tx(sql"select id, name from workspace where id = any($arr) and deleted_at is null".query[(UUID, String)].to[List]
+        .map(_.toMap))
+    }
 
   /** 本人（または所属グループ）に個別に共有されたページ（from 句以降） */
   private def sharedPagesFr(s: AuthSession): Fragment =
@@ -603,7 +611,6 @@ final class Store(xa: Transactor[IO]) extends TxStore(xa) {
     }
   }
 
-  /** ページと子孫をゴミ箱へ移す（ソフトデリート）。削除件数を返す。まとめて消したページは deleted_root で復元する。 */
   /** 削除（inTrash=false）・完全削除（inTrash=true）でいっしょに消える子孫（自身は除く） */
   def subtreeIds(id: UUID, inTrash: Boolean): IO[List[UUID]] = tx(
     (if inTrash then
@@ -619,6 +626,19 @@ final class Store(xa: Transactor[IO]) extends TxStore(xa) {
     ).query[UUID].to[List]
   )
 
+  /** ワークスペースの削除されていないページの親（権限の確認なし. ツリーをたどる計算用） */
+  def parentsIn(wsId: UUID): IO[Map[UUID, Option[UUID]]] = tx(
+    sql"select id, parent_id from page where workspace_id = $wsId and deleted_at is null".query[(UUID, Option[UUID])]
+      .to[List].map(_.toMap)
+  )
+
+  /** ワークスペースのページ（inTrash=false は削除されていないものだけ、true は削除済みも含めてすべて） */
+  def workspacePageIds(wsId: UUID, inTrash: Boolean): IO[List[UUID]] = tx(
+    (fr"select id from page where workspace_id = $wsId" ++ (if inTrash then fr"" else fr"and deleted_at is null"))
+      .query[UUID].to[List]
+  )
+
+  /** ページと子孫をゴミ箱へ移す（ソフトデリート）。削除件数を返す。まとめて消したページは deleted_root で復元する。 */
   def deletePage(id: UUID, by: Option[UUID] = None): IO[Int] = tx(
     sql"""with recursive sub as (
             select id from page where id = $id
@@ -1004,16 +1024,21 @@ final class Store(xa: Transactor[IO]) extends TxStore(xa) {
           order by s.title, l.target_id""".query[LinkTargetRow].to[List]
   )
 
-  /** ワークスペースの点検用: ページごとの被リンク数（削除済み・自分自身からを除く）、本文の最終更新、最後に編集した人、子ページ数。 */
-  def pageHealth(wsId: UUID): IO[List[PageHealthRow]] = tx(
-    sql"""select p.id,
-                 (select count(distinct l.source_id) from page_link l join page s on s.id = l.source_id
-                   where l.target_id = p.id and l.source_id <> p.id and s.deleted_at is null),
-                 greatest(p.updated_at, coalesce((select c.created_at from page_snapshot c where c.page_id = p.id and c.kind = 'compact'), p.updated_at)),
-                 (select u.name from page_edit e join app_user u on u.id = e.user_id where e.page_id = p.id order by e.edited_at desc limit 1),
-                 (select count(*) from page c where c.parent_id = p.id and c.deleted_at is null)
-          from page p where p.workspace_id = $wsId and p.deleted_at is null""".query[PageHealthRow].to[List]
-  )
+  /** ワークスペースの点検用: visible のページごとの被リンク数（visible からのもの. 削除済み・自分自身からを除く）、本文の最終更新、最後に編集した人、子ページ数（visible の中）。 */
+  def pageHealth(wsId: UUID, visible: List[UUID]): IO[List[PageHealthRow]] = {
+    val vs = visible.toArray
+    tx(
+      sql"""select p.id,
+                   (select count(distinct l.source_id) from page_link l join page s on s.id = l.source_id
+                     where l.target_id = p.id and l.source_id <> p.id and s.deleted_at is null and s.id = any($vs)),
+                   greatest(p.updated_at, coalesce((select c.created_at from page_snapshot c where c.page_id = p.id and c.kind = 'compact'), p.updated_at)),
+                   (select u.name from page_edit e join app_user u on u.id = e.user_id where e.page_id = p.id order by e.edited_at desc limit 1),
+                   (select count(*) from page c where c.parent_id = p.id and c.deleted_at is null and c.id = any($vs))
+            from page p where p.workspace_id = $wsId and p.deleted_at is null and p.id = any($vs)""".query[
+        PageHealthRow
+      ].to[List]
+    )
+  }
 
   // ---------------------------------------------------------------- ワークスペースをまたぐ移動
 

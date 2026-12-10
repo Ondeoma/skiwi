@@ -12,7 +12,7 @@ import scala.scalajs.js
 import scala.scalajs.js.JSConverters.*
 
 /**
- * 外部サービス（skea・skawau・smohua）ひとつとの連携の状態と、項目（タスク・ファイル・フォーム）のキャッシュ（旧 ui/integration.ts）.
+ * 外部サービス（skea・skawau・smohua）ひとつとの連携の状態と、項目（タスク・ファイル・フォーム）のキャッシュ.
  * ログイン中の画面で共有する. ゲスト向けの公開ページでは使わない（API を呼ばない）.
  * 状態と項目は API の JSON のまま持ち、エディタ（JS）へは window.__skiwiHost.integration(name) で渡す.
  */

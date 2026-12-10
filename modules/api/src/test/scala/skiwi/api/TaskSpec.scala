@@ -224,18 +224,20 @@ class TaskSpec extends DbSuite {
         )
         (_, forOwner) <- call(ot, Method.GET, s"/api/workspaces/${ws.id}/broken-links")
         (_, forViewer) <- call(vt, Method.GET, s"/api/workspaces/${ws.id}/broken-links")
-        reasons = (j: Json) =>
-          j.asArray.get.toList.map(x =>
+        j = (js: Json) =>
+          js.asArray.get.toList.map(x =>
             x.hcursor.get[String]("reason").toOption.get ->
               x.hcursor.get[Option[String]]("targetTitle").toOption.flatten
-          ).toSet
+          )
+        reasons = (js: Json) => j(js).toSet
       } yield {
         assertEquals(reasons(forOwner), Set[(String, Option[String])]("deleted" -> Some("消したページ"), "missing" -> None))
-        // 閲覧者: 秘密のページは「閲覧できない」（タイトルは出さない）。ゴミ箱のページは閲覧できたものなのでタイトルを出す
+        // 閲覧者: 秘密のページは「存在しない」と同じ扱い（有無を知らせない）。ゴミ箱のページは閲覧できたものなのでタイトルを出す
         assertEquals(
-          reasons(forViewer),
-          Set[(String, Option[String])]("deleted" -> Some("消したページ"), "no_access" -> None, "missing" -> None)
+          j(forViewer).count(_._1 == "missing"),
+          2
         )
+        assertEquals(reasons(forViewer), Set[(String, Option[String])]("deleted" -> Some("消したページ"), "missing" -> None))
       }
     }
   }

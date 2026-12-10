@@ -84,11 +84,12 @@ final class PageCopyRoutes(protected val store: Store,
           val title =
             b.title.map(_.trim).filter(_.nonEmpty).getOrElse(s"${Titles.display(p.title)} のコピー").take(MaxPageTitle)
           editUnder(s, ws, parent) {
-            store.listPages(p.workspaceId, s).flatMap { visible =>
+            // 複製するのは見えるページだけ（子孫の権限だけを解決する）
+            store.subtreeIds(id, inTrash = false).flatMap(sub => store.pagesAccess(id :: sub, s)).flatMap { visible =>
               store.duplicatePages(
                 id,
                 b.includeChildren.getOrElse(true),
-                visible.map(_._1.id).toSet,
+                visible.keySet,
                 ws,
                 parent,
                 placement,
@@ -158,8 +159,10 @@ final class PageCopyRoutes(protected val store: Store,
         store.pageAccess(id, s).flatMap {
           case Some((_, r)) if r >= requested(role) => Ok(AccessStatusDto("has_access", Some(r.asString)))
           case _ =>
+            // ページが無い・却下されて間もないときも、作ったときと同じ応答にする（ページの有無を知らせない）
             requests.create(id, s.user.id, role, msg).flatMap {
-              (ar, created) =>
+              case None => Accepted(AccessStatusDto("pending", Some(role)))
+              case Some((ar, created)) =>
                 val notify =
                   if !created then IO.unit
                   else

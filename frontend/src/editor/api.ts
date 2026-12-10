@@ -1,6 +1,6 @@
 /**
  * Scala.js（Scalactive）の画面から使うエディタの機能（window.skiwiLoad('editor') で読み込む）。
- * 旧 components/Editor.vue・BlockMenu.vue・TableControls.vue を素の DOM にしたもの（DOM・data-testid・文言は元と同じ）。
+ * エディタ・ブロックのメニュー・表の操作を素の DOM で作る。
  */
 import { Editor, type Editor as CoreEditor, type JSONContent } from '@tiptap/core'
 import { BubbleMenuPlugin } from '@tiptap/extension-bubble-menu'

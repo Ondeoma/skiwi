@@ -80,14 +80,6 @@ final class BulkRoutes(protected val store: Store,
 
   private val MaxPages = 500
 
-  /** 親（なければワークスペース直下）に子を作れるか（作れなければ理由） */
-  private def targetError(s: AuthSession, wsId: UUID, parent: Option[UUID]): IO[Option[String]] =
-    canEditUnder(s, wsId, parent).map(_.swap.toOption.map {
-      case EditUnderError.Forbidden => "移動先の権限がありません"
-      case EditUnderError.ParentNotFound => "移動先のページが見つかりません"
-      case EditUnderError.WorkspaceNotFound => "ワークスペースが見つかりません"
-    })
-
   private def run(s: AuthSession, b: BulkReq): IO[Response[IO]] = {
     val ids = b.ids.distinct
     store.pagesAccess(ids, s).flatMap { found =>
@@ -98,8 +90,7 @@ final class BulkRoutes(protected val store: Store,
       else {
         val wsId = wsIds.head
         // 選んだページの祖先も選ばれていれば、そのページは祖先と一緒に処理される（移動・削除のみ）
-        store.listPages(wsId, s).flatMap { all =>
-          val parentOf = all.map((p, _) => p.id -> p.parentId).toMap
+        store.parentsIn(wsId).flatMap { parentOf =>
           def underSelected(id: UUID): Boolean =
             Iterator.iterate(
               parentOf.get(id).flatten
@@ -138,13 +129,13 @@ final class BulkRoutes(protected val store: Store,
       case "move" =>
         val target = b.workspaceId.getOrElse(wsId)
         val parent = b.parentId.flatten
-        targetError(s, target, parent).flatMap {
-          case Some(e) => IO.pure((Nil, pages.map(p => BulkFailDto(p.id, Some(p.title), e))))
-          case None =>
-            each { p =>
+        each { p =>
+          moveError(s, p, target, parent).flatMap {
+            case Some(e) => IO.pure(Some(e.message))
+            case None =>
               (if target != wsId then store.moveToWorkspace(p.id, target, parent, Placement.Last)
                else store.movePage(p.id, parent, Placement.Last)).map(_.left.toOption.map(_.message))
-            }
+          }
         }
       case "delete" =>
         each { p =>

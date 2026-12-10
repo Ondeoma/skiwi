@@ -4,6 +4,7 @@ import cats.effect.*
 import org.http4s.*
 import skiwi.core.*
 import skiwi.db.Store
+import sbirds.shared.AppError
 
 import java.util.UUID
 
@@ -95,12 +96,48 @@ trait PageRouteSupport extends RouteSupport {
     }
   protected def descendantsBlocked(n: Int): String = s"編集できない子ページ（${n}件）があるため削除できません"
 
+  /**
+   * ページ p を、ワークスペース targetWs の parent の下（None は直下）へ移せない理由（移せれば None）。
+   * 移動先に子を作れること（canEditUnder）に加え、別のワークスペースへ移すときは、いっしょに移る子孫もすべて編集できること。
+   * 権限を絞った子・保護中の子を、移動先のワークスペースごと削除させないため（削除と同じ守り）。
+   */
+  protected def moveError(s: AuthSession, p: Page, targetWs: UUID, parent: Option[UUID]): IO[Option[AppError]] =
+    canEditUnder(s, targetWs, parent).flatMap {
+      case Left(e) => IO.pure(Some(editUnderError(e)))
+      case Right(_) if targetWs == p.workspaceId => IO.pure(None)
+      case Right(_) =>
+        uneditableDescendants(s, p.id, inTrash = false).map(n =>
+          Option.when(n > 0)(AppError(
+            ErrorCode.DescendantsNotEditable,
+            s"編集できない子ページ（${n}件）があるため、別のワークスペースへ移動できません"
+          ))
+        )
+    }
+
+  /**
+   * ワークスペースの中で、この人が編集できない（見られないものを含む）ページの数（管理者は 0）。
+   * ワークスペースの削除・完全削除で、権限を絞ったページや保護中のページまで消させないために使う。
+   */
+  protected def uneditableInWorkspace(s: AuthSession, wsId: UUID, inTrash: Boolean): IO[Int] =
+    if s.isAdmin then IO.pure(0)
+    else
+      store.workspacePageIds(wsId, inTrash).flatMap { ids =>
+        if ids.isEmpty then IO.pure(0)
+        else
+          (if inTrash then store.pagesAccessAny(ids, s) else store.pagesAccess(ids, s))
+            .map(acc => ids.count(i => !acc.get(i).exists(_._2 >= Role.Edit)))
+      }
+
+  private def editUnderError(e: EditUnderError): AppError = e match {
+    case EditUnderError.Forbidden => AppError(ErrorCode.PermissionDenied)
+    case EditUnderError.ParentNotFound => AppError(ErrorCode.ParentPageNotFound)
+    case EditUnderError.WorkspaceNotFound => AppError(ErrorCode.WorkspaceNotFound)
+  }
+
   /** canEditUnder が通れば f、通らなければ 403 / 404。 */
   protected def editUnder(s: AuthSession, wsId: UUID, parent: Option[UUID])(f: => IO[Response[IO]]): IO[Response[IO]] =
     canEditUnder(s, wsId, parent).flatMap {
       case Right(_) => f
-      case Left(EditUnderError.Forbidden) => err(ErrorCode.PermissionDenied)
-      case Left(EditUnderError.ParentNotFound) => err(ErrorCode.ParentPageNotFound)
-      case Left(EditUnderError.WorkspaceNotFound) => err(ErrorCode.WorkspaceNotFound)
+      case Left(e) => fail(editUnderError(e))
     }
 }

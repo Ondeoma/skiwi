@@ -1,10 +1,10 @@
 /**
- * ホワイトボード本体（Excalidraw）をDOMに組み込む。Vue側からは React を意識しなくてよいよう、ここに閉じ込める。
+ * ホワイトボード本体（Excalidraw）をDOMに組み込む。画面の側で React を意識しなくてよいよう、ここに閉じ込める。
  *
  * 同時編集: ページと同じ Y.Doc のルート whiteboards（Y.Map）に、ボードID → ボード（Y.Map）を持つ。
  *   e … 図形ID → 図形（Excalidraw の要素。version が大きい方を採用）
  *   f … 画像ファイルID → { mimeType, url }（実体は添付ファイルとしてアップロード）
- * ルートは接続前に登録しておく（Editor.vue）。後から getMap すると、届いていた内容の型の付け替えが起き、
+ * ルートは接続前に登録しておく（エディタの create）。後から getMap すると、届いていた内容の型の付け替えが起き、
  * 同期の符号化に失敗することがあるため、ボードごとのルートは作らない。
  * 他の人のカーソル位置は y-websocket の awareness で共有する。
  * Y.Doc がない表示（版のプレビュー・ゲスト表示）では、ノードに保存したスナップショットを読み取り専用で出す。
@@ -48,7 +48,7 @@ export interface BoardHandle {
 if (typeof window !== 'undefined') (window as any).EXCALIDRAW_ASSET_PATH = `${location.origin}/excalidraw/`
 
 const LOCAL = Symbol('whiteboard-local')
-/** Y.Doc のルート名（Editor.vue が接続前に登録する） */
+/** Y.Doc のルート名（エディタが接続前に登録する） */
 import { blobToDataUrl, fetchAttachment } from '../../lib'
 
 

@@ -33,6 +33,7 @@ enum ErrorCode(val code: String, val status: Int, val message: String) extends s
   case McpTokenRequired extends ErrorCode("SKIWI-1021", 401, "API トークン（Authorization: Bearer）が必要です")
   case CollabTooManyConnections
     extends ErrorCode("SKIWI-1022", 429, "同時に開いているページが多すぎます。使っていないタブを閉じてください")
+  case SessionOnly extends ErrorCode("SKIWI-1023", 403, "画面からログインして操作してください（API トークンでは使えません）")
   case ApiTokenCannotManageTokens extends ErrorCode("SKIWI-1101", 403, "API トークンでは API トークンを管理できません")
   case ApiTokenParamsInvalid
     extends ErrorCode("SKIWI-1102", 400, "name・scope（read か write）・expiresInDays（1〜3650。省略可）を指定してください")
@@ -51,7 +52,7 @@ enum ErrorCode(val code: String, val status: Int, val message: String) extends s
   case IconTooLong extends ErrorCode("SKIWI-2009", 400, "アイコンが長すぎます")
   case PageStateInvalid extends ErrorCode("SKIWI-2010", 400, "状態が正しくありません")
   case OwnerNotFound extends ErrorCode("SKIWI-2011", 400, "所有者が見つかりません")
-  case DescendantsNotEditable extends ErrorCode("SKIWI-2012", 403, "編集できない子ページがあるため削除できません")
+  case DescendantsNotEditable extends ErrorCode("SKIWI-2012", 403, "編集できない子ページがあるため、この操作はできません")
   case PageVersionNotFound extends ErrorCode("SKIWI-2013", 404, "版が見つかりません")
   case PageContentInvalid extends ErrorCode("SKIWI-2014", 400, "ページの中身（Yjs）が正しくありません")
   case PageNotEmpty extends ErrorCode("SKIWI-2015", 409, "ページにはすでに中身があります")
@@ -64,6 +65,8 @@ enum ErrorCode(val code: String, val status: Int, val message: String) extends s
   case MarkdownTooLarge extends ErrorCode("SKIWI-2021", 413, "Markdown が大きすぎます")
   case ReplaceSectionHeadingRequired extends ErrorCode("SKIWI-2022", 400, "replace_section には heading（見出しの文字）が要ります")
   case TooManyBlocks extends ErrorCode("SKIWI-2023", 413, "ブロックが多すぎます")
+  case WorkspaceHasUneditablePages
+    extends ErrorCode("SKIWI-2024", 403, "編集できないページがあるため、ワークスペースを削除できません（システム管理者に依頼してください）")
   case CommentNotFound extends ErrorCode("SKIWI-3001", 404, "コメントが見つかりません")
   case CommentBodyLength extends ErrorCode("SKIWI-3002", 400, "本文は1〜10000文字にしてください")
   case CommentAnchorInvalid extends ErrorCode("SKIWI-3003", 400, "コメントの位置が正しくありません")
@@ -102,6 +105,8 @@ enum ErrorCode(val code: String, val status: Int, val message: String) extends s
   case FileTooLarge extends ErrorCode("SKIWI-5203", 413, "ファイルが大きすぎます")
   case UploadFileMissing extends ErrorCode("SKIWI-5204", 400, "multipart の file を指定してください")
   case AttachmentNotFound extends ErrorCode("SKIWI-5205", 404, "添付ファイルが見つかりません")
+  case AttachmentQuotaExceeded
+    extends ErrorCode("SKIWI-5206", 413, "このワークスペースの添付ファイルの容量の上限を超えます（不要なファイルを消すか、管理者に相談してください）")
   case AccessRequestNotFound extends ErrorCode("SKIWI-6001", 404, "申請が見つかりません")
   case ShareExpired extends ErrorCode("SKIWI-6002", 410, "expired")
   case SharePasswordRequired extends ErrorCode("SKIWI-6003", 401, "password_required")
@@ -153,6 +158,8 @@ enum ErrorCode(val code: String, val status: Int, val message: String) extends s
   case BusListenerDisconnected extends ErrorCode("SKIWI-9210", 503, "ノード間の通知の接続が切れました（つなぎ直します）")
   case CollabCompactTooLarge extends ErrorCode("SKIWI-9211", 413, "圧縮した本文が大きすぎます")
   case CollabSlowConsumer extends ErrorCode("SKIWI-9212", 408, "同時編集のデータを受け取らない接続を切りました")
+  case CollabCompactMismatch
+    extends ErrorCode("SKIWI-9213", 409, "圧縮の応答の本文（JSON）が、同時編集の状態（Yjs）と食い違っています")
   case BackupFailed extends ErrorCode("SKIWI-9301", 500, "バックアップに失敗しました")
   case BackupCheckFailed extends ErrorCode("SKIWI-9302", 500, "バックアップの予定の確認に失敗しました")
   case AutomationFailed extends ErrorCode("SKIWI-9303", 500, "自動化ルールの実行に失敗しました")

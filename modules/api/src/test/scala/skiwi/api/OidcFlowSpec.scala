@@ -20,7 +20,7 @@ import java.util.Base64
 /** ログイン〜コールバック〜セッション〜/api/me を、偽のIdP(メモリ内)で通しで検証する。 */
 class OidcFlowSpec extends DbSuite {
 
-  private val issuer = "https://idp.test/application/o/skiwi/"
+  private val issuer = "https://idp.test"
   private val oidcCfg = OidcConfig(issuer, "skiwi-client", "s3cret", "https://skiwi.test/auth/callback")
 
   test("authorization code + PKCE flow creates a session with groups") {
@@ -37,7 +37,7 @@ class OidcFlowSpec extends DbSuite {
           nonce <- Ref.of[IO, String]("")
           tokenForm <- Ref.of[IO, Option[UrlForm]](None)
           idp = HttpRoutes.of[IO] {
-            case GET -> Root / "application" / "o" / "skiwi" / ".well-known" / "openid-configuration" =>
+            case GET -> Root / ".well-known" / "openid-configuration" =>
               Ok(Json.obj(
                 "issuer" -> issuer.asJson,
                 "authorization_endpoint" -> "https://idp.test/authorize".asJson,

@@ -7,7 +7,7 @@ import scala.collection.mutable
 import scala.scalajs.js
 
 /**
- * カスタムCSSを安全に適用する（旧 ui/customCss.ts）.
+ * カスタムCSSを安全に適用する.
  *  - すべてのルールを表示エリア（scope）の中だけに効くよう書き換える（:root / html / body は scope に置き換え）
  *  - 外部の読み込み（@import、http(s) などの url()）、画面全体を覆える position: fixed は取り除く
  *  - url() は添付ファイル（/api/attachments/…）と data:image のみ許す
@@ -196,7 +196,7 @@ object CustomCss {
     if (u.startsWith("/api/attachments/")) s"/api/public/$token/attachments/" + u.substring("/api/attachments/".length)
     else u
 
-  /** 重ねたCSSを <head> に入れる（旧 useCustomCss）. set で入れ替え、destroy で取り除く */
+  /** 重ねたCSSを <head> に入れる. set で入れ替え、destroy で取り除く */
   final class Applier {
 
     private val el = dom.document.createElement("style").asInstanceOf[dom.HTMLStyleElement]

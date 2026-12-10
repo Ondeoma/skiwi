@@ -52,14 +52,19 @@ final class SearchRoutes(store: Store, search: SearchStore, protected val sessio
           status.filter(st => st == "none" || UpdatePageReq.Statuses(st)),
           Option.when(owner.contains("me"))(s.user.id)
         )
-        hits <- sbirds.observe.Telemetry.span(
-          "search",
-          "search.filtered" -> (filter != SearchFilter()).toString
-        )(search.search(q.take(200), wsId, filter = filter))
+        // 見つかったページの権限をまとめて解決して絞り込む。見えないページが上位を占めて足りなければ、広げて探し直す
+        find = (limit: Int) =>
+          sbirds.observe.Telemetry.span(
+            "search",
+            "search.filtered" -> (filter != SearchFilter()).toString
+          )(search.search(q.take(200), wsId, limit, filter)).flatMap(hs =>
+            store.pagesAccess(hs.map(_.page.id), s).map(hs -> _)
+          )
+        first <- find(SearchLimit)
+        (hits, roles) <-
+          if first._2.size < MaxResults && first._1.size >= SearchLimit then find(SearchLimitWide) else IO.pure(first)
         _ <-
           sbirds.observe.Metrics.count("skiwi.search.queries", "kind" -> (if q.trim.isEmpty then "filter" else "text"))
-        // 見つかったページの権限をまとめて解決して絞り込む
-        roles <- store.pagesAccess(hits.map(_.page.id), s)
         dtos = hits.flatMap { h =>
           roles.get(h.page.id).map {
             (_, r) =>
@@ -71,10 +76,15 @@ final class SearchRoutes(store: Store, search: SearchStore, protected val sessio
                 h.attachment.map(a => AttachmentHitDto(a.id, a.filename, s"/api/attachments/${a.id}"))
               )
           }
-        }.take(50)
+        }.take(MaxResults)
         resp <- Ok(dtos)
       } yield resp
     }
+
+  /** 返す件数・はじめに探す件数・足りないときに広げて探す件数 */
+  private val MaxResults = 50
+  private val SearchLimit = 200
+  private val SearchLimitWide = 1000
 
   private def getSearchWorkspaces(req: Request[IO], q: String): IO[Response[IO]] =
     authed(req) { s =>

@@ -4,9 +4,9 @@ import type { Decoration, DecorationSource } from '@tiptap/pm/view'
 import { onEditableChange } from './useEditable'
 
 /**
- * 素の DOM で書くノードビュー（旧 @tiptap/vue-3 の VueNodeViewRenderer の代わり）。
+ * 素の DOM で書くノードビュー。
  * ドラッグのつまみ（data-drag-handle）・イベントの扱いは Tiptap の NodeView のものをそのまま使う。
- * 外枠には data-node-view-wrapper、中身（contentDOM）には data-node-view-content を付ける（Vue 版と同じ）。
+ * 外枠には data-node-view-wrapper、中身（contentDOM）には data-node-view-content を付ける。
  */
 export interface ViewCtx<O = unknown> {
   editor: Editor

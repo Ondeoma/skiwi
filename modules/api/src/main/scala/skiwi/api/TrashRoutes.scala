@@ -75,11 +75,15 @@ final class TrashRoutes(protected val store: Store,
   private def deleteWorkspace(req: Request[IO], id: UUID): IO[Response[IO]] =
     withWs(req, id, Role.Edit) {
       (s, ws, _) =>
-        store.deleteWorkspace(id, s.user.id).flatMap { ok =>
-          if !ok then err(ErrorCode.WorkspaceNotFound)
-          else
-            audit.log(s, "workspace.delete", "workspace", id, Json.obj("name" -> ws.name.asJson)) *> accessChanged *>
-              NoContent()
+        uneditableInWorkspace(s, id, inTrash = false).flatMap {
+          case n if n > 0 => err(ErrorCode.WorkspaceHasUneditablePages, workspaceBlocked(n))
+          case _ =>
+            store.deleteWorkspace(id, s.user.id).flatMap { ok =>
+              if !ok then err(ErrorCode.WorkspaceNotFound)
+              else
+                audit.log(s, "workspace.delete", "workspace", id, Json.obj("name" -> ws.name.asJson)) *>
+                  accessChanged *> NoContent()
+            }
         }
     }
 
@@ -178,14 +182,22 @@ final class TrashRoutes(protected val store: Store,
     authed(req) { s =>
       store.workspaceRoleAny(id, s).flatMap {
         case Some((w, r)) if r >= Role.Edit =>
-          store.purgeWorkspace(id).flatMap {
-            case None => err(ErrorCode.TrashedWorkspaceNotFound)
-            case Some(keys) => dropBlobs(keys) *>
-                audit.log(s, "workspace.purge", "workspace", id, Json.obj("name" -> w.name.asJson)) *> NoContent()
+          // 元に戻せないので、中のページをすべて編集できる人（またはシステム管理者）だけ
+          uneditableInWorkspace(s, id, inTrash = true).flatMap {
+            case n if n > 0 => err(ErrorCode.WorkspaceHasUneditablePages, workspaceBlocked(n))
+            case _ =>
+              store.purgeWorkspace(id).flatMap {
+                case None => err(ErrorCode.TrashedWorkspaceNotFound)
+                case Some(keys) => dropBlobs(keys) *>
+                    audit.log(s, "workspace.purge", "workspace", id, Json.obj("name" -> w.name.asJson)) *> NoContent()
+              }
           }
         case _ => err(ErrorCode.TrashedWorkspaceNotFound)
       }
     }
+
+  private def workspaceBlocked(n: Int): String =
+    s"編集できないページ（${n}件）があるため削除できません（システム管理者に依頼してください）"
 
   private def purgeAt(at: Instant) = at.plusMillis(retention.toMillis)
 

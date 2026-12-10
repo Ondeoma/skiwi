@@ -33,8 +33,8 @@ class BlocksDatabaseSpec extends DbSuite {
         rate = new SharedCounter(xa)
         cache <- Resource.eval(Ref.of[IO, Map[String, (Long, UnfurlDto)]](Map.empty))
         cache2 <- Resource.eval(Ref.of[IO, Map[String, (Long, UnfurlDto)]](Map.empty))
-        guarded <- NetGuard.client(NetGuard.Policy.of(false))
-        open <- NetGuard.client(NetGuard.Policy.of(true))
+        guarded <- NetGuard.client(NetGuard.Policy.publicOnly)
+        open <- NetGuard.client(NetGuard.Policy.allowAll)
       } yield {
         val store = new Store(xa)
         val ops = new OpsStore(xa)
@@ -47,8 +47,8 @@ class BlocksDatabaseSpec extends DbSuite {
           new ApiRoutes(store, docs, ops, sess, audit, IO.unit, None, None, Some(dbSt)).routes
         Env(
           store,
-          (new UnfurlRoutes(sess, guarded, cache).routes <+> common).orNotFound,
-          (new UnfurlRoutes(sess, open, cache2).routes <+> common).orNotFound
+          (new UnfurlRoutes(sess, guarded, cache, rate).routes <+> common).orNotFound,
+          (new UnfurlRoutes(sess, open, cache2, rate).routes <+> common).orNotFound
         )
       }
   }

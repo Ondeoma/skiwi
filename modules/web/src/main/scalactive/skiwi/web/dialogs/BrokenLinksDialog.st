@@ -29,7 +29,7 @@ def mounted(s: State, props: Props): Unit =
     case Failure(e) => s.error := e.getMessage
   }
 
-val Reason: Map[String, String] = Map("missing" -> "存在しないページ", "deleted" -> "ゴミ箱にあるページ", "no_access" -> "閲覧できないページ")
+val Reason: Map[String, String] = Map("missing" -> "存在しないか、閲覧できないページ", "deleted" -> "ゴミ箱にあるページ")
 
 /** リンク元のページごと（最初に出た順） */
 def bySource(s: State): List[(String, String, List[BrokenLink])] = {

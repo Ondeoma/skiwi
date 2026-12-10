@@ -6,7 +6,7 @@ import io.circe.{Json, JsonObject}
 import org.scalajs.dom
 import skiwi.web.Nav
 
-/** ProseMirror（Tiptap）の JSON → Markdown（旧 editor/markdown.ts の toMarkdown・blockUnits） */
+/** ProseMirror（Tiptap）の JSON → Markdown */
 object Markdown {
 
   import JsLike.*

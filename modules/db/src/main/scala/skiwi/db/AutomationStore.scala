@@ -35,6 +35,14 @@ final class AutomationStore(xa: Transactor[IO]) extends TxStore(xa) {
   def get(id: UUID): IO[Option[AutomationRule]] =
     tx((fr"select" ++ cols ++ fr"where r.id = $id").query[AutomationRule].option)
 
+  /**
+   * ルールで変えてはいけないページか（個別に権限を絞ったページ・その子孫、または保護中のページ）。
+   * ルールはワークスペースの編集者が作るので、作った人が見られない・編集できないページの状態・ラベルは変えない
+   */
+  def protectedPage(pageId: UUID): IO[Boolean] =
+    tx((fr"select exists(select 1 from page where id = $pageId and locked_at is not null) or" ++
+      WebhookStore.restrictedSql(fr"$pageId")).query[Boolean].unique)
+
   /** 有効なルールのうち、きっかけの種類が kind のもの */
   def enabledFor(wsId: UUID, kind: String): IO[List[AutomationRule]] = tx((fr"select" ++ cols ++
     fr"where r.workspace_id = $wsId and r.enabled and r.trigger->>'type' = $kind").query[AutomationRule].to[List])

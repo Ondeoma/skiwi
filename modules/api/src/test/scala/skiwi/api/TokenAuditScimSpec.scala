@@ -17,8 +17,8 @@ import skiwi.db.*
 import java.time.Instant
 import java.util.{Base64, UUID}
 
-/** フェーズ4: APIトークン、監査ログ、版履歴、共有・ウォッチ通知、SCIM。TEST_DATABASE_URL がある場合のみ実行。 */
-class Phase4Spec extends DbSuite {
+/** APIトークン、監査ログ、版履歴、共有・ウォッチ通知、SCIM。TEST_DATABASE_URL がある場合のみ実行。 */
+class TokenAuditScimSpec extends DbSuite {
 
   private val apiCfg = ApiConfig(adminGroups = Set("skiwi-admins"), cookieSecure = false)
   private val scimToken = "scim-test-token-0123456789"

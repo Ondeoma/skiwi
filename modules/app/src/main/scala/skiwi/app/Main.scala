@@ -39,6 +39,8 @@ final case class AppConfig(
   staticDir: Option[String],
   s3: Option[S3Config],
   maxUploadBytes: Long,
+  /** ワークスペースごとの添付ファイルの合計の上限（ATTACHMENT_QUOTA_GB. 0 は上限なし） */
+  attachmentQuotaBytes: Long = AppConfig.DefaultAttachmentQuotaGb * 1024L * 1024 * 1024,
   publicUrl: String,
   scimToken: Option[String],
   smtp: Option[SmtpConfig],
@@ -49,9 +51,10 @@ final case class AppConfig(
   taskTimezone: String = AppConfig.DefaultTimezone,
   /** Webhook の送り先に http:// を許す（開発用。既定は https のみ） */
   webhookAllowHttp: Boolean = false,
-  webhookAllowPrivate: Boolean = false,
-  /** リンクのカード表示で、社内（プライベート）のアドレスにも接続する */
-  unfurlAllowPrivate: Boolean = false,
+  /** Webhook の送り先として許すアドレス（既定は外だけ. WEBHOOK_ALLOW_PRIVATE・OUTBOUND_ALLOW_HOSTS） */
+  webhookNet: NetGuard.Policy = NetGuard.Policy.publicOnly,
+  /** リンクのカード表示で接続してよいアドレス（既定は外だけ. UNFURL_ALLOW_PRIVATE・OUTBOUND_ALLOW_HOSTS） */
+  unfurlNet: NetGuard.Policy = NetGuard.Policy.publicOnly,
   /** draw.io（diagrams.net）のエディタの URL。社内に置いたものを使うときに指定する。空にすると図を編集できない（表示はできる） */
   drawioUrl: String = AppConfig.DefaultDrawioUrl,
   /** 外部サービスのトークンなどの暗号化に使う秘密の値（APP_SECRET. 16文字以上。全ノードで同じ値） */
@@ -76,6 +79,7 @@ final case class AppConfig(
   rateLimit: sbirds.http.RateLimitConfig = sbirds.http.RateLimitConfig())
 object AppConfig {
   val DefaultTrashRetentionDays = 30
+  val DefaultAttachmentQuotaGb = 20L
   val DefaultTimezone = "Asia/Tokyo"
   val DefaultDrawioUrl = "https://embed.diagrams.net"
 }
@@ -106,8 +110,8 @@ object Main extends IOApp.Simple {
         // 外への呼び出しもトレースに出す（traceparent を付けて送る）
         http <- EmberClientBuilder.default[IO].build.map(HttpClientTelemetry(_))
         // 利用者が指定した URL へ接続するもの（社内のアドレスへの接続を断る。NetGuard）
-        hookHttp <- NetGuard.client(NetGuard.Policy.of(cfg.webhookAllowPrivate))
-        unfurlHttp <- NetGuard.client(NetGuard.Policy.of(cfg.unfurlAllowPrivate))
+        hookHttp <- NetGuard.client(cfg.webhookNet)
+        unfurlHttp <- NetGuard.client(cfg.unfurlNet)
         store = new Store(xa)
         // 本文のメンション・ToDo の担当は、そのページを閲覧できる人だけを記録する
         docs = new DocStore(xa, (pid, us) => store.userRoles(pid, us, cfg.api.adminGroups).map(_.keySet))
@@ -151,7 +155,16 @@ object Main extends IOApp.Simple {
         shareSt = new ShareStore(xa)
         extractPermits <- Resource.eval(cats.effect.std.Semaphore[IO](2))
         indexer = new AttachmentIndexer(attachSt, blobs, extractPermits)
-        attach = new AttachmentRoutes(store, attachSt, blobs, sess, cfg.maxUploadBytes, Some(audit), Some(indexer))
+        attach = new AttachmentRoutes(
+          store,
+          attachSt,
+          blobs,
+          sess,
+          cfg.maxUploadBytes,
+          Some(audit),
+          Some(indexer),
+          cfg.attachmentQuotaBytes
+        )
         hookSt = new WebhookStore(xa)
         dbSt = new DatabaseStore(xa)
         autoSt = new AutomationStore(xa)
@@ -171,7 +184,8 @@ object Main extends IOApp.Simple {
           counter,
           cfg.api.publicSharing,
           cfg.publicUrl,
-          Some(hooks)
+          Some(hooks),
+          cfg.rateLimit.trustedProxies
         )
         api = new ApiRoutes(
           store,
@@ -196,7 +210,7 @@ object Main extends IOApp.Simple {
         commentR = new CommentRoutes(store, commentSt, ops, sess, audit, mentions, Some(hooks))
         formR = new FormRoutes(store, dbSt, sess, audit, cfg.publicUrl, counter, Some(hooks), Some(autos))
         unfurlCache <- Resource.eval(Ref.of[IO, Map[String, (Long, UnfurlDto)]](Map.empty))
-        unfurlR = new UnfurlRoutes(sess, unfurlHttp, unfurlCache)
+        unfurlR = new UnfurlRoutes(sess, unfurlHttp, unfurlCache, counter)
         integCache <-
           Resource.eval(Ref.of[IO, Map[(String, java.util.UUID, String), (Long, Option[io.circe.Json])]](Map.empty))
         integSt = new IntegrationStore(xa)
@@ -410,7 +424,9 @@ object Main extends IOApp.Simple {
         readIndex.attempt.flatMap {
           case Left(_) => Errors.respond(ErrorCode.ItemNotFound)
           case Right(h) =>
-            shares.headFor(key, pageKey).handleError(_ => None).map(head => html(shares.renderHead(h, head)))
+            shares.guests.headFor(key, pageKey).handleError(_ => None).map(head =>
+              html(shares.guests.renderHead(h, head))
+            )
         }
       case req @ GET -> _
           if !req.pathInfo.renderString.startsWith("/api") && !req.pathInfo.renderString.startsWith("/scim") =>

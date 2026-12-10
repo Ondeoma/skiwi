@@ -9,6 +9,7 @@ import sbirds.auth.OidcConfig
 import skiwi.collab.CollabConfig
 import sbirds.db.ClusterConfig
 import sbirds.mail.SmtpConfig
+import sbirds.net.NetGuard
 import sbirds.storage.S3Config
 
 /** 設定は環境変数から読む。 */
@@ -24,6 +25,12 @@ object Config {
         sbirds.oauth.OAuthClient.ItemError
       )
     ))
+
+  private def outboundPolicy(allowPrivate: Boolean): Either[String, NetGuard.Policy] =
+    NetGuard.Policy.allowList(
+      list("OUTBOUND_ALLOW_HOSTS"),
+      if allowPrivate then NetGuard.Allow.Private else NetGuard.Allow.PublicOnly
+    ).left.map(e => s"OUTBOUND_ALLOW_HOSTS: $e")
 
   def load: IO[AppConfig] = IO.fromEither(
     (for {
@@ -56,6 +63,10 @@ object Config {
       oauthClients <- parseOAuthClients
       // RATE_LIMIT_AUTH・RATE_LIMIT_PUBLIC（IP ごとの1分あたりの回数. 0 で制限しない）・TRUSTED_PROXIES
       rate <- sbirds.http.RateLimitConfig.fromEnv()
+      // 利用者が入れた URL への接続（Webhook・リンクのカード）で許す範囲. *_ALLOW_PRIVATE=true でも社内のネットワークまでで、
+      // loopback・リンクローカル（クラウドのメタデータ）は断る. 断られる宛先（同じマシンなど）は OUTBOUND_ALLOW_HOSTS（ホスト名・IP・CIDR）で許す
+      webhookNet <- outboundPolicy(enabled("WEBHOOK_ALLOW_PRIVATE"))
+      unfurlNet <- outboundPolicy(enabled("UNFURL_ALLOW_PRIVATE"))
       // 待ち受けるアドレス（BIND_HOST. 前の名前の HTTP_BIND も読む）. 開発用のログインは誰でも管理者になれるので、既定ではこの機械の中からだけ受ける
       bind <- bindHost(devLogin, "HTTP_BIND")
     } yield {
@@ -103,6 +114,9 @@ object Config {
           )
         },
         maxUploadBytes = sys.env.get("MAX_UPLOAD_MB").flatMap(_.toLongOption).getOrElse(100L) * 1024 * 1024,
+        attachmentQuotaBytes =
+          long("ATTACHMENT_QUOTA_GB").filter(_ >= 0).getOrElse(AppConfig.DefaultAttachmentQuotaGb) * 1024L * 1024 *
+            1024,
         publicUrl = base,
         scimToken = scimToken,
         smtp = opt("SMTP_HOST").map { h =>
@@ -121,8 +135,8 @@ object Config {
         // TIMEZONE（兄弟のサービスと同じ名前）。TASK_TIMEZONE は前の名前（どちらでもよい）
         taskTimezone = opt("TIMEZONE").orElse(opt("TASK_TIMEZONE")).getOrElse(AppConfig.DefaultTimezone),
         webhookAllowHttp = enabled("WEBHOOK_ALLOW_HTTP"),
-        webhookAllowPrivate = enabled("WEBHOOK_ALLOW_PRIVATE"),
-        unfurlAllowPrivate = enabled("UNFURL_ALLOW_PRIVATE"),
+        webhookNet = webhookNet,
+        unfurlNet = unfurlNet,
         // 空にすると図を編集できない（空のまま使う）
         drawioUrl = sys.env.get("DRAWIO_URL").map(_.trim.stripSuffix("/")).getOrElse(AppConfig.DefaultDrawioUrl),
         appSecret = secret,

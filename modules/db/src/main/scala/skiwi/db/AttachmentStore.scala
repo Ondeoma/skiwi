@@ -33,6 +33,11 @@ final class AttachmentStore(xa: Transactor[IO]) {
           values ($id, $pageId, $s3Key, $filename, $contentType, $size, $sha256, $by) returning""" ++ cols)
       .query[Attachment].unique.transact(xa)
 
+  /** ワークスペースの添付ファイルの合計の大きさ（ゴミ箱のページの分も含む） */
+  def usedInWorkspace(wsId: UUID): IO[Long] =
+    sql"select coalesce(sum(a.size), 0)::bigint from attachment a join page p on p.id = a.page_id where p.workspace_id = $wsId"
+      .query[Long].unique.transact(xa)
+
   def get(id: UUID): IO[
     Option[Attachment]
   ] = (fr"select" ++ cols ++ fr"from attachment where id = $id").query[Attachment].option.transact(xa)

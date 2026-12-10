@@ -36,8 +36,8 @@ final class AvatarRoutes(ops: OpsStore, protected val sessions: SessionAuth, max
     authed(req) { _ =>
       val versioned = req.uri.query.params.contains("v")
       ops.avatar(id).flatMap {
-        // 自分で登録したアイコンがなければ IdP のアイコンへ
-        case None => ops.pictures(List(id)).flatMap(_.get(id) match {
+        // 自分で登録したアイコンがなければ IdP のアイコンへ（http(s) の URL だけ. 制御文字・ほかのスキームは使わない）
+        case None => ops.pictures(List(id)).flatMap(_.get(id).filter(AvatarRoutes.httpUrl) match {
             case Some(pic) => Response[IO](Status.Found).putHeaders(
                 Header.Raw(CIString("Location"), pic),
                 Header.Raw(CIString("Cache-Control"), "private, max-age=300")
@@ -104,4 +104,7 @@ object AvatarRoutes {
       case _ => false
     }
   }
+
+  private def httpUrl(u: String): Boolean =
+    (u.startsWith("https://") || u.startsWith("http://")) && u.length <= 2000 && !u.exists(c => c < ' ' || c == 0x7f)
 }

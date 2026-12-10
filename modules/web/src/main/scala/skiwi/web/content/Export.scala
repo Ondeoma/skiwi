@@ -13,7 +13,7 @@ import scala.scalajs.concurrent.JSExecutionContext.Implicits.queue
 import scala.scalajs.js
 import scala.scalajs.js.typedarray.Uint8Array
 
-/** 書き出し（Markdown のファイル・フォルダ構成の ZIP. 旧 ui/importer.ts の exportZip・editor/markdown.ts の download） */
+/** 書き出し（Markdown のファイル・フォルダ構成の ZIP） */
 object Export {
 
   /** ファイル名に使えない文字を _ にする */

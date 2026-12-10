@@ -16,14 +16,13 @@ import java.net.URI
 import org.http4s.client.Client
 import java.time.Instant
 import java.util.UUID
-import javax.crypto.Mac
-import javax.crypto.spec.SecretKeySpec
 import scala.concurrent.duration.*
 
 /**
  * Webhook の送信。送信時点のページのタイトル・URLで本文を組み立てる。個別に権限を絞ったページ・削除されたページ（削除の通知を除く）は送らない。
  * allowHttp: http:// の送り先を許す（開発・テスト用。既定は https のみ）
- * http: NetGuard.client（WEBHOOK_ALLOW_PRIVATE でなければ、社内のアドレス（10.x・192.168.x・127.0.0.1 など）には送らない。編集者にサーバーから社内へ接続させない）
+ * http: NetGuard.client（WEBHOOK_ALLOW_PRIVATE でなければ、社内のアドレス（10.x・192.168.x など）には送らない。編集者にサーバーから社内へ接続させない。
+ *   true でも loopback・リンクローカルは OUTBOUND_ALLOW_HOSTS で許したものだけ）
  */
 final class WebhookService(hooks: WebhookStore,
                            store: Store,
@@ -45,11 +44,8 @@ final class WebhookService(hooks: WebhookStore,
     hooks.enqueue(event, pageId, Json.obj("actor" -> actor.asJson).deepMerge(extra).noSpaces, delay).void
       .handleErrorWith(e => sbirds.observe.Log.report(ErrorCode.WebhookEnqueueFailed, s"$event: $e", e))
 
-  private def sign(secret: String, body: String): String = {
-    val mac = Mac.getInstance("HmacSHA256")
-    mac.init(new SecretKeySpec(secret.getBytes("UTF-8"), "HmacSHA256"))
-    mac.doFinal(body.getBytes("UTF-8")).map("%02x".format(_)).mkString
-  }
+  private def sign(secret: String, body: String): String =
+    sbirds.auth.Crypto.hmacHex(secret, body.getBytes(java.nio.charset.StandardCharsets.UTF_8))
 
   private final case class Msg(event: String,
                                text: String,
@@ -112,7 +108,7 @@ final class WebhookService(hooks: WebhookStore,
               extra = Json.obj("editors" -> eds.asJson)
             )
           }
-        case other => IO.pure(Left(s"unknown event: $other"))
+        case other => IO.pure(Left(s"出来事の種類が正しくありません: $other"))
       }
     }
   }
@@ -179,7 +175,8 @@ final class WebhookService(hooks: WebhookStore,
           .map(c => (Some(c), Option.when(c / 100 != 2)(s"HTTP $c")))
           .timeout(15.seconds)
           .handleError {
-            case _: NetGuard.Rejected.Internal => (None, Some("社内のアドレスには送れません（WEBHOOK_ALLOW_PRIVATE）"))
+            case _: NetGuard.Rejected.Internal =>
+              (None, Some("社内のアドレスには送れません（WEBHOOK_ALLOW_PRIVATE・OUTBOUND_ALLOW_HOSTS）"))
             case e => (None, Some(Option(e.getMessage).getOrElse(e.getClass.getSimpleName).take(300)))
           }
     }

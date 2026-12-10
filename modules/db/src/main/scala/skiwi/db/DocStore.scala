@@ -15,8 +15,7 @@ import scala.concurrent.duration.*
 /** 接続時に送る文書の構成要素。状態断片（スナップショット）とupdateログ。どちらもYjsのupdateとして適用できる。 */
 final case class DocParts(snapshots: List[(UUID, Array[Byte])], updates: List[(Long, Array[Byte])])
 
-/** 圧縮の結果。 */
-/** newMentions: 本文に新しく書かれたメンション（通知の対象） */
+/** 圧縮の結果。newMentions: 本文に新しく書かれたメンション（通知の対象） */
 final case class CompactionResult(removedUpdates: Int,
                                   removedSnapshots: Int,
                                   versioned: Boolean,

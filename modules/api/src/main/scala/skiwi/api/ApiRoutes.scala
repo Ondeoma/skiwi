@@ -261,40 +261,35 @@ final class ApiRoutes(protected val store: Store,
         body[MovePageReq](req) { b =>
           placement(b.afterId, b.placement) match {
             case Left(m) => err(ErrorCode.InvalidInput, m)
-            // 別のワークスペースへ（移動先の親、またはワークスペース直下に編集権限が必要）
-            case Right(pl) if b.workspaceId.exists(_ != p.workspaceId) =>
-              val target = b.workspaceId.get
-              editUnder(s, target, b.parentId) {
-                store.moveToWorkspace(id, target, b.parentId, pl).flatMap {
-                  case Left(e) => fail(e)
-                  case Right(np) =>
-                    audit.log(
-                      s,
-                      "page.move_workspace",
-                      "page",
-                      id,
-                      Json.obj(
+            case Right(pl) =>
+              val target = b.workspaceId.getOrElse(p.workspaceId)
+              moveError(s, p, target, b.parentId).flatMap {
+                case Some(e) => fail(e)
+                // 別のワークスペースへ
+                case None if target != p.workspaceId =>
+                  store.moveToWorkspace(id, target, b.parentId, pl).flatMap {
+                    case Left(e) => fail(e)
+                    case Right(np) =>
+                      val detail = Json.obj(
                         "title" -> p.title.asJson,
                         "from" -> p.workspaceId.toString.asJson,
                         "to" -> target.toString.asJson
                       )
-                    ) *>
-                      accessChanged *> store.pageAccess(id, s).flatMap(a => Ok(PageDto.of(np, a.fold(r)(_._2))))
-                }
-              }
-            case Right(pl) =>
-              editUnder(s, p.workspaceId, b.parentId) {
-                store.movePage(id, b.parentId, pl).flatMap {
-                  case Left(e) => fail(e)
-                  case Right(np) =>
-                    val detail = Json.obj(
-                      "from" -> p.parentId.map(_.toString).asJson,
-                      "to" -> np.parentId.map(_.toString).asJson
-                    )
-                    // 親が変わると継承する権限が変わり得る
-                    audit.log(s, "page.move", "page", id, detail) *>
-                      (if np.parentId != p.parentId then accessChanged else IO.unit) *> Ok(PageDto.of(np, r))
-                }
+                      audit.log(s, "page.move_workspace", "page", id, detail) *>
+                        accessChanged *> store.pageAccess(id, s).flatMap(a => Ok(PageDto.of(np, a.fold(r)(_._2))))
+                  }
+                case None =>
+                  store.movePage(id, b.parentId, pl).flatMap {
+                    case Left(e) => fail(e)
+                    case Right(np) =>
+                      val detail = Json.obj(
+                        "from" -> p.parentId.map(_.toString).asJson,
+                        "to" -> np.parentId.map(_.toString).asJson
+                      )
+                      // 親が変わると継承する権限が変わり得る
+                      audit.log(s, "page.move", "page", id, detail) *>
+                        (if np.parentId != p.parentId then accessChanged else IO.unit) *> Ok(PageDto.of(np, r))
+                  }
               }
           }
         }
@@ -544,7 +539,7 @@ final class ApiRoutes(protected val store: Store,
   private def watchState(id: UUID, s: AuthSession): IO[WatchStateDto] =
     ops.watchState(id, s.user.id).flatMap {
       (own, anc) =>
-        anc.filterA(a => store.pageAccess(a._1, s).map(_.isDefined)).map { visibleAnc =>
+        store.pagesAccess(anc.map(_._1).toList, s).map(acc => anc.filter(a => acc.contains(a._1))).map { visibleAnc =>
           val o = own.getOrElse(skiwi.db.WatchOpts(false, false, false))
           WatchStateDto(
             own.isDefined,

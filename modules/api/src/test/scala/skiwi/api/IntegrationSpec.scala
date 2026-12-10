@@ -32,7 +32,8 @@ class IntegrationSpec extends DbSuite {
                        app: HttpApp[IO],
                        seen: Ref[IO, Seen],
                        revokedTokens: Ref[IO, Set[String]],
-                       ist: IntegrationStore)
+                       ist: IntegrationStore,
+                       ops: OpsStore)
 
   private def fakeSkea(seen: Ref[IO, Seen], revoked: Ref[IO, Set[String]]): HttpApp[IO] = HttpRoutes.of[IO] {
     case req @ POST -> Root / "oauth" / "token" =>
@@ -141,7 +142,7 @@ class IntegrationSpec extends DbSuite {
           box,
           cache
         ).routes.orNotFound
-        Env(store, app, seen, revoked, ist)
+        Env(store, app, seen, revoked, ist, ops)
       }
   }
 
@@ -494,5 +495,17 @@ class IntegrationSpec extends DbSuite {
     assertEquals(SecretBox.fromSecret("another-secret-0123456789").decrypt(enc, "skea.token:a"), None)
     assertEquals(safeReturnTo(Some("/\\evil")), None)
     assertEquals(safeReturnTo(None), Some("/"))
+  }
+
+  test("連携の入口は画面のログインだけ（API トークンでは使えない）") {
+    run {
+      for {
+        (u, _) <- user("int-token")
+        tok = Crypto.randomToken()
+        _ <- env.ops.createToken(u.id, "読み取り", Crypto.sha256(tok), "read", None)
+        r <- env.app.run(Request[IO](Method.GET, Uri.unsafeFromString("/api/integrations/skea"))
+          .putHeaders(Authorization(Credentials.Token(AuthScheme.Bearer, tok))))
+      } yield assertEquals(r.status, Status.Forbidden)
+    }
   }
 }

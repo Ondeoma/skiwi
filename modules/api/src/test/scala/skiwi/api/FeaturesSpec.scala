@@ -21,7 +21,7 @@ class FeaturesSpec extends DbSuite {
 
   private val apiCfg = ApiConfig(adminGroups = Set("feat-admins"), cookieSecure = false)
 
-  final case class Env(store: Store, docs: DocStore, ops: OpsStore, app: HttpApp[IO])
+  final case class Env(store: Store, docs: DocStore, ops: OpsStore, app: HttpApp[IO], requests: AccessRequestStore)
 
   private val res: Resource[IO, Env] = cfg match {
     case None => Resource.eval(IO.raiseError[Env](new IllegalStateException("TEST_DATABASE_URL not set")))
@@ -42,9 +42,10 @@ class FeaturesSpec extends DbSuite {
         val app =
           (new ApiRoutes(store, docs, ops, sess, audit, IO.unit, Some(shares)).routes <+>
             new TrashRoutes(store, sess, audit, Some(blobs)).routes <+>
+            new BulkRoutes(store, sess, audit).routes <+>
             new PageExtraRoutes(store, docs, ops, sess, audit).routes <+>
             new ShareRoutes(store, shares, docs, attSt, attach, sess, audit, new SharedCounter(xa)).routes).orNotFound
-        Env(store, docs, ops, app)
+        Env(store, docs, ops, app, new AccessRequestStore(xa))
       }
   }
 
@@ -80,7 +81,7 @@ class FeaturesSpec extends DbSuite {
       path.foldLeft(x.hcursor: io.circe.ACursor)(_.downField(_)).get[String]("title").toOption.get
     )
 
-  private def page(ws: UUID, title: String, parent: Option[UUID], by: UUID) =
+  private def page(ws: UUID, title: String, parent: Option[UUID], by: UUID): IO[Page] =
     env.store.createPage(ws, parent, Placement.Last, title, None, by).map(_.toOption.get)
 
   test("trash: delete, list, restore (to root if parent is gone) and purge") {
@@ -303,10 +304,10 @@ class FeaturesSpec extends DbSuite {
         ws <- env.store.createWorkspace("公開制限", o.user.id)
         p <- page(ws.id, "パスワード付き", None, o.user.id)
         (s0, _, _) <-
-          call(Some(ot), Method.PUT, s"/api/pages/${p.id}/share", Some(Json.obj("password" -> "abc".asJson)))
-        _ = assertEquals(s0, Status.BadRequest) // 4文字未満
+          call(Some(ot), Method.PUT, s"/api/pages/${p.id}/share", Some(Json.obj("password" -> "abc12".asJson)))
+        _ = assertEquals(s0, Status.BadRequest) // 8文字未満
         (_, sh, _) <-
-          call(Some(ot), Method.PUT, s"/api/pages/${p.id}/share", Some(Json.obj("password" -> "ひみつ123".asJson)))
+          call(Some(ot), Method.PUT, s"/api/pages/${p.id}/share", Some(Json.obj("password" -> "ひみつのあいことば123".asJson)))
         token = sh.hcursor.get[String]("token").toOption.get
         _ = assertEquals(sh.hcursor.get[Boolean]("hasPassword"), Right(true))
         (g1, e1, _) <- call(None, Method.GET, s"/api/public/$token")
@@ -314,7 +315,7 @@ class FeaturesSpec extends DbSuite {
         (g2, _, _) <- call(None, Method.POST, s"/api/public/$token/unlock", Some(Json.obj("password" -> "違う".asJson)))
         _ = assertEquals(g2, Status.Forbidden)
         (g3, _, r3) <-
-          call(None, Method.POST, s"/api/public/$token/unlock", Some(Json.obj("password" -> "ひみつ123".asJson)))
+          call(None, Method.POST, s"/api/public/$token/unlock", Some(Json.obj("password" -> "ひみつのあいことば123".asJson)))
         _ = assertEquals(g3, Status.NoContent)
         cookie = r3.cookies.head
         (g4, _, _) <- call(None, Method.GET, s"/api/public/$token", cookies = List(cookie.name -> cookie.content))
@@ -382,6 +383,70 @@ class FeaturesSpec extends DbSuite {
         (sc, _, _) <- call(Some(ot), Method.POST, s"/api/pages/${b.id}/import", Some(body))
         _ = assertEquals(sc, Status.Conflict)
       } yield ()
+    }
+  }
+
+  test("編集できない子ページがあれば、別のワークスペースへは移せず、ワークスペースの削除も管理者だけ") {
+    run {
+      for {
+        (o, ot) <- user("move-owner")
+        (e, et) <- user("move-editor")
+        ws <- env.store.createWorkspace("元", o.user.id)
+        _ <- env.store.setWorkspaceAcl(
+          ws.id,
+          None,
+          List(o, e).map(x => AclEntry(Principal(PrincipalType.User, x.user.id), Role.Edit))
+        )
+        mine <- env.store.createWorkspace("編集者のもの", e.user.id)
+        parent <- page(ws.id, "親", None, o.user.id)
+        secret <- page(ws.id, "秘密の子", Some(parent.id), o.user.id)
+        // 子は持ち主だけに絞る（編集者には見えない）
+        _ <- env.store.setPageAcl(
+          secret.id,
+          PageAcl(false, List(AclEntry(Principal(PrincipalType.User, o.user.id), Role.Edit)))
+        )
+        (s1, _, _) <- call(
+          Some(et),
+          Method.POST,
+          s"/api/pages/${parent.id}/move",
+          Some(Json.obj("workspaceId" -> mine.id.asJson, "parentId" -> Json.Null))
+        )
+        (s2, b2, _) <- call(
+          Some(et),
+          Method.POST,
+          "/api/pages/bulk",
+          Some(Json.obj("ids" -> List(parent.id).asJson, "action" -> "move".asJson, "workspaceId" -> mine.id.asJson))
+        )
+        // 同じワークスペースの中の移動はできる
+        other <- page(ws.id, "別の親", None, o.user.id)
+        (s3, _, _) <- call(
+          Some(et),
+          Method.POST,
+          s"/api/pages/${parent.id}/move",
+          Some(Json.obj("parentId" -> other.id.asJson))
+        )
+        // ワークスペースの削除: 編集者は断られ、持ち主（すべて編集できる）は消せる
+        (s4, _, _) <- call(Some(et), Method.DELETE, s"/api/workspaces/${ws.id}")
+        (s5, _, _) <- call(Some(ot), Method.DELETE, s"/api/workspaces/${ws.id}")
+        stillThere <- env.store.pageAccessAny(secret.id, o)
+      } yield {
+        assertEquals(s1, Status.Forbidden)
+        assertEquals(s2, Status.Ok)
+        assertEquals(b2.hcursor.get[List[Json]]("failed").map(_.size), Right(1))
+        assertEquals(s3, Status.Ok)
+        assertEquals(s4, Status.Forbidden)
+        assertEquals(s5, Status.NoContent)
+        assertEquals(stillThere.map(_._1.workspaceId), Some(ws.id))
+      }
+    }
+  }
+
+  test("閲覧権限の申請: 存在しないページには作らない") {
+    run {
+      for {
+        (u, _) <- user("req-user")
+        r <- env.requests.create(UUID.randomUUID(), u.user.id, "view", None)
+      } yield assertEquals(r, None)
     }
   }
 }

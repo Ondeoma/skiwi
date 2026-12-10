@@ -74,7 +74,7 @@ final class DatabaseRoutes(protected val store: Store,
       (s, p, r) =>
         dbs.get(id).flatMap {
           case None => err(ErrorCode.NotADatabasePage)
-          case Some(d) => full(s, d, p.workspaceId, r).flatMap(Ok(_))
+          case Some(d) => full(s, d, r).flatMap(Ok(_))
         }
     }
 
@@ -97,7 +97,7 @@ final class DatabaseRoutes(protected val store: Store,
                        Json.obj("title" -> p.title.asJson, "props" -> ps.map(x => s"${x.name}(${x.tpe})").asJson)
                      )
                    else IO.unit) *>
-                    full(s, d, p.workspaceId, r).flatMap(Ok(_))
+                    full(s, d, r).flatMap(Ok(_))
                 }
               }
           }
@@ -263,9 +263,6 @@ final class DatabaseRoutes(protected val store: Store,
     }
 
   /** ワークスペース内の見えるページと権限（項目ごとに権限を調べないよう、まとめて解決する） */
-  private def visibleIn(wsId: UUID, s: AuthSession): IO[Map[UUID, (Page, Role)]] =
-    store.listPages(wsId, s).map(_.map(x => x._1.id -> x).toMap)
-
   /** 値に出てくるユーザーの名前 */
   private def userNames(values: List[Json]): IO[Map[String, String]] = {
     val ids = values.flatMap(_.asObject.toList.flatMap(_.values)).flatMap(_.asArray.toList.flatten).flatMap(_.asString)
@@ -277,9 +274,10 @@ final class DatabaseRoutes(protected val store: Store,
   private def firstImage(content: Option[String]): Option[String] =
     content.flatMap(c => io.circe.parser.parse(c).toOption).flatMap(firstImageSrc)
 
-  /** wsId: データベースのページのワークスペース（項目も同じワークスペースにある） */
-  private def full(s: AuthSession, d: DatabaseDef, wsId: UUID, role: Role): IO[DatabaseDto] =
-    (dbs.ensureSeq(d.pageId) *> dbs.rowsWithMeta(d.pageId), visibleIn(wsId, s)).flatMapN {
+  private def full(s: AuthSession, d: DatabaseDef, role: Role): IO[DatabaseDto] =
+    (dbs.ensureSeq(d.pageId) *> dbs.rowsWithMeta(d.pageId)).flatMap(rows =>
+      store.pagesAccess(rows.map(_.id), s).map(rows -> _)
+    ).flatMap {
       (rows, vis) =>
         val visible = rows.flatMap(r =>
           vis.get(r.id).map((p, rr) =>
@@ -297,7 +295,7 @@ final class DatabaseRoutes(protected val store: Store,
             )
           )
         )
-        (store.pageMeta(visible.map(_.page.id)), targets(s, d, Map(wsId -> vis))).flatMapN {
+        (store.pageMeta(visible.map(_.page.id)), targets(s, d)).flatMapN {
           (meta, tg) =>
             val withMeta = visible.map(r => r.copy(page = r.page.withMeta(meta.get(r.page.id))))
             userNames(withMeta.map(_.values) ++ tg.values.flatMap(_.rows.map(_.values))).map(us =>
@@ -307,30 +305,25 @@ final class DatabaseRoutes(protected val store: Store,
     }
 
   /** 「関連」の列の先のデータベース（閲覧できるものと、その閲覧できる項目） */
-  /** known: すでに解決済みの、ワークスペースごとの見えるページ（読み直さない） */
-  private def targets(s: AuthSession,
-                      d: DatabaseDef,
-                      known: Map[UUID, Map[UUID, (Page, Role)]] = Map.empty): IO[Map[String, RelatedDbDto]] = {
+  private def targets(s: AuthSession, d: DatabaseDef): IO[Map[String, RelatedDbDto]] = {
     val ids = DatabaseSchema.props(parseOrNull(d.props)).toOption.toList.flatten.flatMap(_.target).distinct.take(10)
     store.pagesAccess(ids, s).flatMap { acc =>
-      // 見えるページの解決はワークスペースごとに 1 回だけ（関連先はたいてい同じワークスペースにある）
-      val wsIds = ids.flatMap(acc.get).map(_._1.workspaceId).distinct.filterNot(known.contains)
-      wsIds.traverse(w => visibleIn(w, s).map(w -> _)).map(known ++ _).flatMap { visByWs =>
-        ids.traverse { t =>
-          dbs.get(t).flatMap(td =>
-            (acc.get(t), td) match {
-              case (Some((tp, _)), Some(td)) =>
-                dbs.rows(t).map { rows =>
-                  val vis = visByWs.getOrElse(tp.workspaceId, Map.empty)
-                  val rs = rows.take(2000).flatMap(r =>
+      ids.traverse { t =>
+        dbs.get(t).flatMap(td =>
+          (acc.get(t), td) match {
+            case (Some((tp, _)), Some(td)) =>
+              dbs.rows(t).flatMap { all =>
+                val rows = all.take(2000)
+                store.pagesAccess(rows.map(_.id), s).map { vis =>
+                  val rs = rows.flatMap(r =>
                     vis.get(r.id).map((p, _) => RelatedRowDto(p.id, p.title, p.icon, parseOrNull(r.values)))
                   )
                   Some(t.toString -> RelatedDbDto(t, tp.title, parseOrNull(td.props), rs))
                 }
-              case _ => IO.pure(None)
-            }
-          )
-        }
+              }
+            case _ => IO.pure(None)
+          }
+        )
       }
     }.map(_.flatten.toMap)
   }

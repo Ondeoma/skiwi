@@ -151,7 +151,7 @@ final class IntegrationRoutes(services: List[LinkedService],
     }
 
   private def getIntegration(req: Request[IO], svc: LinkedService): IO[Response[IO]] =
-    authed(req) { s =>
+    sessionOnly(req) { s =>
       active(svc).flatMap {
         case None => Ok(IntegrationStatusDto(enabled = false, None, Nil, connected = false))
         case Some((b, cfg)) => token(svc, b, s.user.id).flatMap(t =>
@@ -161,7 +161,7 @@ final class IntegrationRoutes(services: List[LinkedService],
     }
 
   private def getIntegrationConnect(req: Request[IO], svc: LinkedService): IO[Response[IO]] =
-    authed(req) { s =>
+    sessionOnly(req) { s =>
       locally {
         active(svc).flatMap {
           case None => err(ErrorCode.IntegrationNotConfigured, s"${svc.name} 連携が設定されていません（管理者が設定してください）")
@@ -227,7 +227,7 @@ final class IntegrationRoutes(services: List[LinkedService],
   }
 
   private def deleteIntegrationConnection(req: Request[IO], svc: LinkedService): IO[Response[IO]] =
-    authed(req) { s =>
+    sessionOnly(req) { s =>
       locally {
         val b = box
         (token(svc, b, s.user.id), active(svc)).flatMapN {
@@ -249,7 +249,7 @@ final class IntegrationRoutes(services: List[LinkedService],
     }
 
   private def postIntegrationLookup(req: Request[IO], svc: LinkedService): IO[Response[IO]] =
-    authed(req) { s =>
+    sessionOnly(req) { s =>
       locally {
         body[LookupReq](req) {
           case b if b.keys.size > MaxKeys => err(ErrorCode.IntegrationTooManyKeys, s"keys は${MaxKeys}件までです")
@@ -268,7 +268,7 @@ final class IntegrationRoutes(services: List[LinkedService],
     }
 
   private def getIntegrationItem(req: Request[IO], svc: LinkedService, key: String, kind: String): IO[Response[IO]] =
-    authed(req) { s =>
+    sessionOnly(req) { s =>
       locally {
         val notConnected = Ok(DetailDto(connected = false, Json.Null))
         active(svc).flatMap {
