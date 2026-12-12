@@ -5,13 +5,11 @@ import sbirds.db.*
 import cats.effect.*
 import cats.syntax.all.*
 import com.comcast.ip4s.*
-import fs2.io.file.Path
 import org.http4s.*
 import org.http4s.circe.CirceEntityEncoder.*
 import org.http4s.dsl.io.*
 import org.http4s.ember.client.EmberClientBuilder
 import org.http4s.ember.server.EmberServerBuilder
-import org.http4s.server.staticcontent.*
 import skiwi.api.*
 import sbirds.auth.{IdpDirectory, OidcClient, OidcConfig}
 import skiwi.collab.{ClusterManager, Collab, CollabConfig}
@@ -267,6 +265,7 @@ object Main extends IOApp.Simple {
         _ <- loops.traverse_(_.background)
         health = healthRoutes(xa, cluster.map(_.self)) <+> clientConfigRoutes(cfg)
         traced <- HttpTelemetry.middleware(tracedPaths)
+        spaR <- Resource.eval(cfg.staticDir.traverse(d => spa(d, shareR, sess.appNames)))
         _ <- EmberServerBuilder.default[IO]
           .withHost(cfg.httpBind)
           .withPort(Port.fromInt(cfg.port).getOrElse(port"8080"))
@@ -293,7 +292,7 @@ object Main extends IOApp.Simple {
                 scim.fold(HttpRoutes.empty[IO])(_.routes)
             // MCP（/mcp）。ツールは REST API を同じトークンで内部から呼ぶ
             val backend = rest <+> new McpRoutes(rest, sess, cfg.publicUrl).routes
-            val all = cfg.staticDir.fold(backend)(d => backend <+> spa(d, shareR, sess.appNames))
+            val all = spaR.fold(backend)(backend <+> _)
             traced(Security.headers(cfg.publicUrl)(errors(Security.bodyLimit(Security.csrf(
               cfg.publicUrl,
               cfg.api.cookieName,
@@ -400,7 +399,6 @@ object Main extends IOApp.Simple {
       }
   }
 
-  /** ビルド済みフロントエンドの配信。存在しないパスは index.html にフォールバック（SPA）。 */
   /**
    * 画面（index.html）の CSP. スクリプトは自分のオリジン（/assets）・index.html の中のインラインのもの（ハッシュ）・RUM の送り先だけ.
    * wasm-unsafe-eval: ホワイトボード（Excalidraw）がフォントの書き出しに WebAssembly を使う。
@@ -416,54 +414,39 @@ object Main extends IOApp.Simple {
   private val SandboxCsp =
     "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox allow-forms allow-top-navigation-by-user-activation"
 
-  private def spa(dir: String, shares: ShareRoutes, names: Request[IO] => IO[Map[String, String]]): HttpRoutes[IO] = {
-    val files = fileService[IO](FileService.Config(dir))
-    def readIndex = fs2.io.file.Files[IO].readUtf8(Path(dir) / "index.html").compile.string
-    def html(body: String) = Response[IO](Status.Ok).withEntity(body)(using EntityEncoder.stringEncoder)
-      .withContentType(headers.`Content-Type`(
-        MediaType.text.html,
-        Charset.`UTF-8`
-      )).putHeaders("Content-Security-Policy" -> spaCsp(body))
-    // sruru に登録した表示名があれば <title> をその名前にする（タブ・ブックマークの名前. Spa.indexPage と同じ）. 人ごとの応答になる
-    def titled(req: Request[IO], h: String): IO[Response[IO]] =
-      names(
-        req
-      ).handleError(_ => Map.empty).map(_.get(sbirds.auth.AppNames.SelfKey).map(_.trim).filter(_.nonEmpty)).map {
-        case Some(n) => html(Spa.retitle(h, n)).putHeaders("Vary" -> "Cookie")
-        case None => html(h)
-      }
-    val index = HttpRoutes.of[IO] {
-      // 公開ページ: タイトル・OGP・検索エンジン向けの指定を埋め込む
-      case GET -> GuestPath(key, pageKey) =>
-        readIndex.attempt.flatMap {
-          case Left(_) => Errors.respond(ErrorCode.ItemNotFound)
-          case Right(h) =>
-            shares.guests.headFor(key, pageKey).handleError(_ => None).map(head =>
-              html(shares.guests.renderHead(h, head))
-            )
-        }
-      case req @ GET -> _
-          if !req.pathInfo.renderString.startsWith("/api") && !req.pathInfo.renderString.startsWith("/scim") =>
-        readIndex.attempt.flatMap(_.fold(_ => Errors.respond(ErrorCode.ItemNotFound), h => titled(req, h)))
-    }
-    // index.html は毎回確認させる（更新後に古い画面が残らないように）。/assets/ はファイル名に内容のハッシュが入るので長期キャッシュ
-    HttpRoutes[IO] { req =>
-      // index.html は（/ と /index.html も）CSP を付ける処理を通す
-      val path = req.pathInfo.renderString
-      def cc(r: Response[IO]) =
-        if path.startsWith("/assets/") then "public, max-age=31536000, immutable"
-        // manifest・表示名を入れた index.html は、ログイン中の人の表示名で変わる
-        else if path == Spa.ManifestPath || r.headers.get(org.typelevel.ci.CIString("Vary")).isDefined then
-          "private, no-cache"
-        else "no-cache"
+  /**
+   * 画面の配信（sbirds-lib の Spa.routes. index.html の <title>・manifest の表示名、Cache-Control もそちらで決まる）.
+   * 公開ページ（/s/…）だけは、タイトル・OGP・検索エンジン向けの指定を埋め込んだ index.html を先に返す.
+   * CSP は起動のときに index.html から決める（公開ページで埋め込むのはメタタグだけで、スクリプトは増えない）.
+   */
+  private def spa(dir: String, shares: ShareRoutes, names: Request[IO] => IO[Map[String, String]]): IO[HttpRoutes[IO]] =
+    Spa.indexHtml(dir).map { indexHtml =>
+      val csp = spaCsp(indexHtml)
       // /sandbox.html: ゲスト向けの HTML を表示する枠（parts/SandboxedHtml）。別オリジン扱いにして、画面の Cookie・API に触れさせない
-      val sandbox: List[Header.ToRaw] =
-        if path == "/sandbox.html" then List("Content-Security-Policy" -> SandboxCsp) else Nil
-      (if path == "/" || path == "/index.html" then index else Spa.manifest(dir, names) <+> files <+> index).run(
-        req
-      ).map(r => r.putHeaders("Cache-Control" -> cc(r)).putHeaders(sandbox*))
+      def finish(req: Request[IO], r: Response[IO]): Response[IO] =
+        if req.pathInfo.renderString == "/sandbox.html" then r.putHeaders("Content-Security-Policy" -> SandboxCsp)
+        else if r.contentType.exists(_.mediaType == MediaType.text.html) then
+          r.putHeaders("Content-Security-Policy" -> csp)
+        else r
+      val notFound = Errors.respond(ErrorCode.ItemNotFound)
+      val guest = HttpRoutes.of[IO] {
+        case req @ GET -> GuestPath(key, pageKey) =>
+          Spa.indexHtml(dir).attempt.flatMap {
+            case Left(_) => notFound
+            case Right(h) =>
+              shares.guests.headFor(key, pageKey).handleError(_ => None).map { head =>
+                finish(
+                  req,
+                  Response[IO](Status.Ok)
+                    .withEntity(shares.guests.renderHead(h, head))(using EntityEncoder.stringEncoder)
+                    .withContentType(headers.`Content-Type`(MediaType.text.html, Charset.`UTF-8`))
+                    .putHeaders("Cache-Control" -> "no-cache")
+                )
+              }
+          }
+      }
+      guest <+> Spa.routes(dir, Spa.startsWith("api", "scim"), notFound, finish, names)
     }
-  }
 
   /** 期限の近いToDoを1時間ごとに確認して通知する（同じToDoには1回だけ。1ノードだけが動く. 同時に動くと同じ通知を二重に作りうるため） */
   private def taskDueLoop(ops: OpsStore, tz: String, lock: JobLock): IO[Unit] =

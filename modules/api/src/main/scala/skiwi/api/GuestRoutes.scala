@@ -334,9 +334,7 @@ final class GuestRoutes(store: Store,
             }">""")
         ).flatten.mkString("\n    ")
     }
-    val title = h.fold("skiwi")(x => s"${attr(x.title)} - skiwi")
-    val withTitle =
-      html.replaceFirst("<title>[^<]*</title>", java.util.regex.Matcher.quoteReplacement(s"<title>$title</title>"))
+    val withTitle = sbirds.http.Spa.retitle(html, h.fold("skiwi")(x => s"${x.title} - skiwi"))
     withTitle.replaceFirst("</head>", java.util.regex.Matcher.quoteReplacement(s"    $tags\n  </head>"))
   }
 
