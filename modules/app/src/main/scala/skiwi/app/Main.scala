@@ -148,6 +148,7 @@ object Main extends IOApp.Simple {
           c.refresh *> sbirds.observe.Log.println(s"[skiwi] cluster mode: node ${c.self} (${c.cfg.internalUrl})")
         ))
         blobs <- blobStore(cfg)
+        scan <- Resource.eval(scanConfig)
         _ <- Resource.eval(startupNotes(cfg))
         notifier = new Notifier(store, ops, cfg.smtp.map(new SmtpMailer(_)), cfg.publicUrl, cfg.api.adminGroups)
         search = new SearchRoutes(store, new SearchStore(xa), sess)
@@ -158,7 +159,8 @@ object Main extends IOApp.Simple {
         attach = new AttachmentRoutes(
           store,
           attachSt,
-          blobs,
+          // 受け取る添付ファイルだけウイルスチェックを挟む（バックアップなど、サーバーが作るものは調べない）
+          blobs.map(sbirds.storage.ScanningBlobStore.wrap(_, scan)),
           sess,
           cfg.maxUploadBytes,
           Some(audit),
@@ -365,6 +367,10 @@ object Main extends IOApp.Simple {
             ))
       }
   }
+
+  /** ウイルスチェックの設定（CLAMAV・CLAMAV_ON_FAIL・CLAMAV_MAX_MB. CLAMAV がなければ調べない）。 */
+  private val scanConfig: IO[Option[sbirds.storage.ScanConfig]] =
+    IO.fromEither(sbirds.storage.ScanConfig.fromEnv(sbirds.http.Env.opt).left.map(new IllegalArgumentException(_)))
 
   private def blobStore(cfg: AppConfig): Resource[IO, Option[sbirds.storage.BlobStore]] = cfg.s3 match {
     case Some(c) => S3BlobStore.resource(c).evalTap(_.ensureBucket).map(b => Some(b))
