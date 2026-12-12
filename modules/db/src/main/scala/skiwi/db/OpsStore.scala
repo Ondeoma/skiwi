@@ -241,7 +241,7 @@ final class OpsStore(xa: Transactor[IO], onNotified: List[Notified] => IO[Unit] 
     sql"""select t.id, case when t.oauth_client is not null and not t.oauth_full then 'lookup' when 'write' = any(t.scopes) then 'write' else 'read' end,
             u.id, u.sub, u.email, u.name
           from api_key t join app_user u on u.id = t.user_id
-          where t.key_hash = $hash and t.revoked_at is null and not u.disabled
+          where t.key_hash = $hash and t.revoked_at is null and not u.disabled and u.idp_revoked_at is null
             and (t.expires_at is null or t.expires_at > $now)"""
       .query[(UUID, String, User)].option.flatMap {
         case None => none[(User, List[Group], UUID, String)].pure[ConnectionIO]
@@ -576,7 +576,7 @@ final class OpsStore(xa: Transactor[IO], onNotified: List[Notified] => IO[Unit] 
    */
   def processDue(limit: Int)(f: OutboxItem => IO[OutboxResult]): IO[Int] = {
     val claim =
-      sql"""select o.id, o.user_id, u.email, u.name, not u.disabled, o.kind, o.page_id, o.detail::text, o.attempts
+      sql"""select o.id, o.user_id, u.email, u.name, not u.disabled and u.idp_revoked_at is null, o.kind, o.page_id, o.detail::text, o.attempts
             from mail_outbox o join app_user u on u.id = o.user_id
             where o.sent_at is null and not o.skipped and o.not_before <= now()
             order by o.not_before limit $limit
@@ -586,14 +586,15 @@ final class OpsStore(xa: Transactor[IO], onNotified: List[Notified] => IO[Unit] 
 
   // ---------------------------------------------------------------- directory
 
-  /** ユーザー・グループの検索（共有設定用。有効なユーザーのみ）。ひらがな/カタカナ・全角/半角などの違いは無視して部分一致。 */
+  /** ユーザー・グループの検索（共有設定用。有効なユーザーのみ. IdP で停止中の人も除く）。ひらがな/カタカナ・全角/半角などの違いは無視して部分一致。 */
   def searchDirectory(q: String, limit: Int = 20): IO[List[DirectoryEntry]] = tx {
     val n = TextNorm.Normalizer
     def has(col: Fragment) = fr"strpos(pgroonga_normalize(coalesce(" ++ col ++
       fr", ''), $n), pgroonga_normalize($q, $n)) > 0"
     for {
       us <-
-      (fr"select id, name, email from app_user where not disabled and (" ++ has(fr"name") ++ fr"or" ++ has(fr"email") ++
+      (fr"select id, name, email from app_user where not disabled and idp_revoked_at is null and (" ++ has(fr"name") ++
+        fr"or" ++ has(fr"email") ++
         fr"or" ++
         has(fr"username") ++ fr") order by name limit $limit").query[(UUID, String, Option[String])].to[List]
       gs <- (fr"select id, name from user_group where" ++ has(fr"name") ++ fr"order by name limit $limit")
@@ -617,14 +618,14 @@ final class OpsStore(xa: Transactor[IO], onNotified: List[Notified] => IO[Unit] 
           gs.map((i, n) => i -> DirectoryEntry(PrincipalType.Group, i, n, None))).toMap
       }
 
-  /** プリンシパル（ユーザー／グループ）を、有効なユーザーIDの集合に展開する。 */
+  /** プリンシパル（ユーザー／グループ）を、有効なユーザー（IdP で停止中の人は除く）IDの集合に展開する。 */
   def expandToUsers(ps: List[Principal]): IO[Set[UUID]] =
     if ps.isEmpty then IO.pure(Set.empty)
     else
       tx {
         val users = ps.collect { case Principal(PrincipalType.User, id) => id }.toArray
         val groups = ps.collect { case Principal(PrincipalType.Group, id) => id }.toArray
-        sql"""select id from app_user where not disabled and (id = any($users)
+        sql"""select id from app_user where not disabled and idp_revoked_at is null and (id = any($users)
               or id in (select user_id from group_member where group_id = any($groups)))""".query[UUID].to[List].map(
           _.toSet
         )

@@ -23,7 +23,7 @@ import sbirds.mail.{SmtpConfig, SmtpMailer}
 import sbirds.observe.{HttpClientTelemetry, HttpTelemetry, Metrics, RumRoutes, Telemetry}
 import sbirds.push.{PushService, PushStore}
 import sbirds.storage.{S3BlobStore, S3Config}
-import sbirds.http.{Errors, Spa}
+import sbirds.http.{Errors, Spa, UserEventRoutes, UserReconciler}
 
 import scala.concurrent.duration.*
 import skiwi.core.ErrorCode
@@ -187,6 +187,9 @@ object Main extends IOApp.Simple {
           Some(hooks),
           cfg.rateLimit.trustedProxies
         )
+        // IdP（sruru）で使えなくなった利用者を止める（知らせの受け口と、1 日 1 回の照らし合わせ. OIDC を使うときだけ）
+        directory = new IdpDirectory(http, cfg.oidc)
+        idpEvents = new IdpUserEvents(store, collab.accessChanged)
         api = new ApiRoutes(
           store,
           docs,
@@ -198,7 +201,7 @@ object Main extends IOApp.Simple {
           Some(hooks),
           Some(dbSt),
           Some(autos),
-          new IdpDirectory(http, cfg.oidc)
+          directory
         )
         opsR = new OpsRoutes(ops, sess, audit)
         trash = new TrashRoutes(store, sess, audit, blobs, cfg.trashRetentionDays.days, collab.accessChanged)
@@ -261,7 +264,8 @@ object Main extends IOApp.Simple {
           backupSvc.loop,
           hooks.purgeLoop(lock.exclusive("webhook-purge", 50.minutes)),
           collab.busLoop
-        ) ++ Option.when(blobs.isDefined)(indexer.loop)
+        ) ++ Option.when(blobs.isDefined)(indexer.loop) :+
+          UserReconciler.optional(oidc, http, lock, idpEvents)(store.oidcSubs)
         _ <- loops.traverse_(_.background)
         health = healthRoutes(xa, cluster.map(_.self)) <+> clientConfigRoutes(cfg)
         traced <- HttpTelemetry.middleware(tracedPaths)
@@ -273,7 +277,7 @@ object Main extends IOApp.Simple {
           .withShutdownTimeout(2.seconds)
           .withHttpWebSocketApp { wsb =>
             val rest =
-              health <+>
+              health <+> UserEventRoutes.optional(oidc, idpEvents) <+>
                 new AuthRoutes(
                   oidc,
                   store,

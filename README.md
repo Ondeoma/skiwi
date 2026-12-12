@@ -143,6 +143,8 @@ OIDC に対応した IdP なら使える（`OIDC_ISSUER` の `/.well-known/openi
   グループのクレームを出せない IdP では、SCIM で同期するか、グループによる権限・`ADMIN_GROUPS` を使わない。
 - SCIMを使う場合は、OIDC の `sub` を SCIM の `userName` と同じ値（ユーザー名など）にする
   （skiwi はSCIMの `userName` とOIDCの `sub` を同一人物として突き合わせるため）。
+- sruru で使えなくなった人（無効化・グループから外れた・同意の取り消し・削除）は、skiwi でも自動で止める（画面のセッションを消し、API トークン・MCP・同時編集の接続を断る。sruru で戻すと自動で戻る。SCIM・管理者が無効にした人はそのまま）。
+  sruru の知らせ（`POST /auth/user-events`）と 1 日 1 回の照らし合わせで届く。sruru のアプリの設定で `user_update_uri = ${PUBLIC_URL}/auth/user-events` を登録する。
 
 #### SCIM（ユーザー・グループの同期）
 - IdP の SCIM 2.0 プロビジョニング（プッシュ型）に、URL: `${PUBLIC_URL}/scim/v2`、Bearer トークン: `SCIM_TOKEN` と同じ値を設定する。

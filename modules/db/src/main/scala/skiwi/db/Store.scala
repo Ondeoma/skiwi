@@ -73,14 +73,18 @@ final class Store(xa: Transactor[IO]) extends TxStore(xa) {
 
   // ---------------------------------------------------------------- users / groups
 
-  /** ログインのたびに作成・更新する（メール・名前・アイコンの URL は IdP の値に合わせる）. */
+  /**
+   * ログインのたびに作成・更新する（メール・名前・アイコンの URL は IdP の値に合わせる）.
+   * IdP で止めた印は外す（IdP がログインを許した＝使ってよいと判断したため. SCIM・管理者の disabled は変えない）.
+   */
   def upsertUser(sub: String, email: Option[String], name: String, picture: Option[String] = None): IO[User] =
     // エージェント専用アカウント（AgentAccounts）にはログインさせない
     if AgentAccounts.isAgent(sub) then IO.raiseError(new IllegalArgumentException("agent accounts cannot log in"))
     else
       tx(
         sql"""insert into app_user (sub, email, name, avatar_url) values ($sub, $email, $name, $picture)
-          on conflict (sub) do update set email = excluded.email, name = excluded.name, avatar_url = excluded.avatar_url
+          on conflict (sub) do update set email = excluded.email, name = excluded.name, avatar_url = excluded.avatar_url,
+            idp_revoked_at = null, idp_revoked_reason = null
           returning id, sub, email, name""".query[User].unique
       )
 
@@ -109,10 +113,11 @@ final class Store(xa: Transactor[IO]) extends TxStore(xa) {
 
   /** 有効なユーザーとそのグループ（メール送信時の権限確認用）。 */
   def userWithGroups(userId: UUID): IO[Option[(User, List[Group])]] = tx {
-    sql"select id, sub, email, name from app_user where id = $userId and not disabled".query[User].option.flatMap {
-      case None => none[(User, List[Group])].pure[ConnectionIO]
-      case Some(u) => groupsOfC(userId).map(gs => Some((u, gs)))
-    }
+    sql"select id, sub, email, name from app_user where id = $userId and not disabled and idp_revoked_at is null"
+      .query[User].option.flatMap {
+        case None => none[(User, List[Group])].pure[ConnectionIO]
+        case Some(u) => groupsOfC(userId).map(gs => Some((u, gs)))
+      }
   }
 
   def userNames(ids: List[UUID]): IO[Map[UUID, String]] =
@@ -123,7 +128,23 @@ final class Store(xa: Transactor[IO]) extends TxStore(xa) {
       ))
 
   def isActive(userId: UUID): IO[Boolean] =
-    tx(sql"select not disabled from app_user where id = $userId".query[Boolean].option.map(_.getOrElse(false)))
+    tx(sql"select not disabled and idp_revoked_at is null from app_user where id = $userId".query[Boolean].option.map(
+      _.getOrElse(false)
+    ))
+
+  // ---------------------------------------------------------------- IdP（sruru）で止める・戻す
+
+  /** IdP で止める・戻す SQL（sbirds-lib の IdpRevokeSql）. */
+  private val idp = IdpRevokeSql(touch = Some("updated_at"))
+
+  /** IdP で止める: 印を付け（付いていれば時刻はそのまま）、画面のセッションを消す。API トークンは消さず、使うたびに印を見て断る。 */
+  def idpRevoke(sub: String, reason: String): IO[Unit] = tx(idp.revoke(sub, reason)).void
+
+  /** IdP で戻す: IdP で止めた印だけを外す（SCIM・管理者が付けた disabled は変えない）。 */
+  def idpRestore(sub: String): IO[Unit] = tx(idp.restore(sub)).void
+
+  /** IdP と照らし合わせる利用者の sub（開発用のログイン・エージェント専用アカウントは除く. 止めた人も含める）。 */
+  def oidcSubs: IO[List[String]] = tx(idp.subs(List(IdpRevokeSql.DevPrefix, AgentAccounts.Prefix)))
 
   // ---------------------------------------------------------------- sessions / oidc state
 
@@ -147,7 +168,7 @@ final class Store(xa: Transactor[IO]) extends TxStore(xa) {
   def findSession(tokenHash: Array[Byte], now: Instant): IO[Option[(User, List[Group])]] = tx {
     sql"""select u.id, u.sub, u.email, u.name
           from session s join app_user u on u.id = s.user_id
-          where s.token_hash = $tokenHash and s.expires_at > $now and not u.disabled"""
+          where s.token_hash = $tokenHash and s.expires_at > $now and not u.disabled and u.idp_revoked_at is null"""
       .query[User].option.flatMap {
         case None => none[(User, List[Group])].pure[ConnectionIO]
         case Some(u) => groupsOfC(u.id).map(gs => Some((u, gs)))
@@ -650,7 +671,7 @@ final class Store(xa: Transactor[IO]) extends TxStore(xa) {
 
   // ---------------------------------------------------------------- 閲覧できる人
 
-  /** 有効なユーザー全員について、このページへの実効権限と根拠を求める。chainTitles は対象ページから根までのタイトル。 */
+  /** 有効なユーザー（IdP で停止中の人は除く）全員について、このページへの実効権限と根拠を求める。chainTitles は対象ページから根までのタイトル。 */
   def audience(pageId: UUID, adminGroups: Set[String]): IO[Option[Audience]] = tx {
     getPageC(pageId).flatMap {
       case None => none[Audience].pure[ConnectionIO]
@@ -668,7 +689,8 @@ final class Store(xa: Transactor[IO]) extends TxStore(xa) {
                                   coalesce(array_agg(g.id) filter (where g.id is not null), '{}'),
                                   coalesce(array_agg(g.external_id) filter (where g.id is not null), '{}')
                            from app_user u left join group_member m on m.user_id = u.id left join user_group g on g.id = m.group_id
-                           where not u.disabled group by u.id, u.sub, u.name, u.email order by u.name"""
+                           where not u.disabled and u.idp_revoked_at is null
+                           group by u.id, u.sub, u.name, u.email order by u.name"""
               .query[(UUID, String, String, Option[String], List[UUID], List[String])].to[List]
         } yield {
           val entries = users.flatMap {
@@ -689,7 +711,7 @@ final class Store(xa: Transactor[IO]) extends TxStore(xa) {
 
   /**
    * 指定したユーザーそれぞれの、このページへの実効権限（pageAccess と同じ規則で、保護も考える）。
-   * 無効なユーザー・権限のないユーザーは含めない。adminGroups: 管理者とみなすグループ（外部ID）。
+   * 無効なユーザー・IdP で停止中のユーザー・権限のないユーザーは含めない。adminGroups: 管理者とみなすグループ（外部ID）。
    */
   def userRoles(pageId: UUID, users: Set[UUID], adminGroups: Set[String]): IO[Map[UUID, Role]] =
     if users.isEmpty then IO.pure(Map.empty)
@@ -707,7 +729,7 @@ final class Store(xa: Transactor[IO]) extends TxStore(xa) {
                 sql"""select u.id, u.sub, coalesce(array_agg(g.id) filter (where g.id is not null), '{}'),
                                    coalesce(array_agg(g.external_id) filter (where g.id is not null), '{}')
                             from app_user u left join group_member m on m.user_id = u.id left join user_group g on g.id = m.group_id
-                            where not u.disabled and u.id = any($arr) group by u.id, u.sub"""
+                            where not u.disabled and u.idp_revoked_at is null and u.id = any($arr) group by u.id, u.sub"""
                   .query[(UUID, String, List[UUID], List[String])].to[List]
               lockedOut <-
               (fr"select x from unnest($arr::uuid[]) x join page on page.id = $pageId where" ++ lockedOutForFr(fr"x"))
@@ -905,10 +927,12 @@ final class Store(xa: Transactor[IO]) extends TxStore(xa) {
           .map(_.map((id, o, n, st) => id -> PageMeta(o, n, st)).toMap)
       )
 
-  /** owner / status: None=変更しない、Some(None)=外す。所有者は存在するユーザーのみ（いなければ false） */
+  /** owner / status: None=変更しない、Some(None)=外す。所有者は存在する有効なユーザーのみ. IdP で停止中の人も不可（いなければ false） */
   def setPageMeta(id: UUID, owner: Option[Option[UUID]], status: Option[Option[String]]): IO[Boolean] = tx {
     val ownerOk = owner.flatten.fold(true.pure[ConnectionIO])(o =>
-      sql"select exists(select 1 from app_user where id = $o and not disabled)".query[Boolean].unique
+      sql"select exists(select 1 from app_user where id = $o and not disabled and idp_revoked_at is null)".query[
+        Boolean
+      ].unique
     )
     ownerOk.flatMap {
       case false => false.pure[ConnectionIO]
