@@ -424,6 +424,14 @@ object Main extends IOApp.Simple {
         MediaType.text.html,
         Charset.`UTF-8`
       )).putHeaders("Content-Security-Policy" -> spaCsp(body))
+    // sruru に登録した表示名があれば <title> をその名前にする（タブ・ブックマークの名前. Spa.indexPage と同じ）. 人ごとの応答になる
+    def titled(req: Request[IO], h: String): IO[Response[IO]] =
+      names(
+        req
+      ).handleError(_ => Map.empty).map(_.get(sbirds.auth.AppNames.SelfKey).map(_.trim).filter(_.nonEmpty)).map {
+        case Some(n) => html(Spa.retitle(h, n)).putHeaders("Vary" -> "Cookie")
+        case None => html(h)
+      }
     val index = HttpRoutes.of[IO] {
       // 公開ページ: タイトル・OGP・検索エンジン向けの指定を埋め込む
       case GET -> GuestPath(key, pageKey) =>
@@ -436,22 +444,24 @@ object Main extends IOApp.Simple {
         }
       case req @ GET -> _
           if !req.pathInfo.renderString.startsWith("/api") && !req.pathInfo.renderString.startsWith("/scim") =>
-        readIndex.attempt.flatMap(_.fold(_ => Errors.respond(ErrorCode.ItemNotFound), h => IO.pure(html(h))))
+        readIndex.attempt.flatMap(_.fold(_ => Errors.respond(ErrorCode.ItemNotFound), h => titled(req, h)))
     }
     // index.html は毎回確認させる（更新後に古い画面が残らないように）。/assets/ はファイル名に内容のハッシュが入るので長期キャッシュ
     HttpRoutes[IO] { req =>
       // index.html は（/ と /index.html も）CSP を付ける処理を通す
       val path = req.pathInfo.renderString
-      val cc =
+      def cc(r: Response[IO]) =
         if path.startsWith("/assets/") then "public, max-age=31536000, immutable"
-        else if path == Spa.ManifestPath then "private, no-cache" // ログイン中の人の表示名で変わる
+        // manifest・表示名を入れた index.html は、ログイン中の人の表示名で変わる
+        else if path == Spa.ManifestPath || r.headers.get(org.typelevel.ci.CIString("Vary")).isDefined then
+          "private, no-cache"
         else "no-cache"
       // /sandbox.html: ゲスト向けの HTML を表示する枠（parts/SandboxedHtml）。別オリジン扱いにして、画面の Cookie・API に触れさせない
       val sandbox: List[Header.ToRaw] =
         if path == "/sandbox.html" then List("Content-Security-Policy" -> SandboxCsp) else Nil
       (if path == "/" || path == "/index.html" then index else Spa.manifest(dir, names) <+> files <+> index).run(
         req
-      ).map(_.putHeaders("Cache-Control" -> cc).putHeaders(sandbox*))
+      ).map(r => r.putHeaders("Cache-Control" -> cc(r)).putHeaders(sandbox*))
     }
   }
 
