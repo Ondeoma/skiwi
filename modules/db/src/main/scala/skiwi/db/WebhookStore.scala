@@ -6,6 +6,7 @@ import cats.syntax.all.*
 import doobie.*
 import doobie.implicits.*
 import doobie.postgres.implicits.*
+import sbirds.auth.SecretBox
 
 import java.time.Instant
 import java.util.UUID
@@ -43,24 +44,59 @@ final case class WebhookItem(id: Long,
                              workspaceName: String)
 
 object WebhookItem {
-  // 項目が多く自動導出できないため、2つの組に分けて読む
-  given Read[WebhookItem] =
+
+  /** 項目が多く自動導出できないため、2つの組に分けて読む. URL・署名の秘密は box で開く（列: 平文, 暗号文） */
+  def read(box: SecretBox): Read[WebhookItem] =
     Read[(
-      (Long, UUID, String, String, String, Boolean, String, Option[UUID]),
-      (String, Int, Option[String], Boolean, Boolean, UUID, String)
+      (Long, UUID, Option[String], Option[String], String, Option[String], Option[String], Boolean),
+      (String, Option[UUID], String, Int, Option[String], Boolean, Boolean, UUID, String)
     )]
-      .map { case ((a, b, c, d, e, f, g, h), (i, j, k, l, m, n, o)) =>
-        WebhookItem(a, b, c, d, e, f, g, h, i, j, k, l, m, n, o)
+      .map { case ((a, b, url, urlEnc, d, sec, secEnc, f), (g, h, i, j, k, l, m, n, o)) =>
+        WebhookItem(
+          a,
+          b,
+          box.reveal(urlEnc, url, Secrets.webhookUrl(b)).getOrElse(""),
+          d,
+          box.reveal(secEnc, sec, Secrets.webhookSecret(b)).getOrElse(""),
+          f,
+          g,
+          h,
+          i,
+          j,
+          k,
+          l,
+          m,
+          n,
+          o
+        )
       }
 }
 
 object Webhook {
-  given Read[Webhook] =
+
+  /** URL・署名の秘密は box で開く（列: 平文, 暗号文） */
+  def read(box: SecretBox): Read[Webhook] =
     Read[(
-      (UUID, UUID, String, String, String, List[String], String),
-      (Boolean, Instant, Option[String], Option[Int], Option[String], Option[Instant])
+      (UUID, UUID, String, Option[String], Option[String], String, List[String]),
+      (Option[String], Option[String], Boolean, Instant, Option[String], Option[Int], Option[String], Option[Instant])
     )]
-      .map { case ((a, b, c, d, e, f, g), (h, i, j, k, l, m)) => Webhook(a, b, c, d, e, f, g, h, i, j, k, l, m) }
+      .map { case ((a, b, c, url, urlEnc, e, f), (sec, secEnc, h, i, j, k, l, m)) =>
+        Webhook(
+          a,
+          b,
+          c,
+          box.reveal(urlEnc, url, Secrets.webhookUrl(a)).getOrElse(""),
+          e,
+          f,
+          box.reveal(secEnc, sec, Secrets.webhookSecret(a)).getOrElse(""),
+          h,
+          i,
+          j,
+          k,
+          l,
+          m
+        )
+      }
 }
 
 object WebhookStore {
@@ -103,12 +139,20 @@ object WebhookStore {
     }
 }
 
-/** Webhook の設定と送信待ち。 */
-final class WebhookStore(xa: Transactor[IO]) extends TxStore(xa) {
+/** Webhook の設定と送信待ち。署名の秘密と、Slack・Teams の URL（URL そのものが鍵）は暗号化して持つ */
+final class WebhookStore(xa: Transactor[IO], box: SecretBox) extends TxStore(xa) {
+
+  private given Read[Webhook] = Webhook.read(box)
+  private given Read[WebhookItem] = WebhookItem.read(box)
 
   private val cols =
-    fr"""h.id, h.workspace_id, h.name, h.url, h.format, h.events, h.secret, h.enabled, h.created_at, u.name,
-         h.last_status, h.last_error, h.last_at from webhook h left join app_user u on u.id = h.created_by"""
+    fr"""h.id, h.workspace_id, h.name, h.url, h.url_enc, h.format, h.events, h.secret, h.secret_enc, h.enabled, h.created_at,
+         u.name, h.last_status, h.last_error, h.last_at from webhook h left join app_user u on u.id = h.created_by"""
+
+  /** URL の列（Slack・Teams は暗号文だけ、ほかは平文だけ） */
+  private def urlSet(id: UUID, url: String, format: String): Fragment =
+    if Secrets.secretUrl(format) then fr"url = null, url_enc = ${box.encrypt(url, Secrets.webhookUrl(id))}"
+    else fr"url = $url, url_enc = null"
 
   def list(wsId: UUID): IO[List[Webhook]] =
     tx((fr"select" ++ cols ++ fr"where h.workspace_id = $wsId order by h.created_at").query[Webhook].to[List])
@@ -123,12 +167,13 @@ final class WebhookStore(xa: Transactor[IO]) extends TxStore(xa) {
              events: List[String],
              secret: String,
              by: UUID): IO[Webhook] = tx {
-    sql"""insert into webhook (workspace_id, name, url, format, events, secret, created_by)
-          values ($wsId, $name, $url, $format, ${events.toArray}, $secret, $by) returning id""".query[
-      UUID
-    ].unique.flatMap { id =>
+    val id = UUID.randomUUID()
+    val (plainUrl, urlEnc) =
+      if Secrets.secretUrl(format) then (None, Some(box.encrypt(url, Secrets.webhookUrl(id)))) else (Some(url), None)
+    sql"""insert into webhook (id, workspace_id, name, url, url_enc, format, events, secret_enc, created_by)
+          values ($id, $wsId, $name, $plainUrl, $urlEnc, $format, ${events.toArray},
+                  ${box.encrypt(secret, Secrets.webhookSecret(id))}, $by)""".update.run *>
       (fr"select" ++ cols ++ fr"where h.id = $id").query[Webhook].unique
-    }
   }
 
   def update(id: UUID,
@@ -137,16 +182,24 @@ final class WebhookStore(xa: Transactor[IO]) extends TxStore(xa) {
              format: Option[String],
              events: Option[List[String]],
              enabled: Option[Boolean]): IO[Option[Webhook]] = tx {
-    val sets = List(
-      name.map(v => fr"name = $v"),
-      url.map(v => fr"url = $v"),
-      format.map(v => fr"format = $v"),
-      events.map(v => fr"events = ${v.toArray}"),
-      enabled.map(v => fr"enabled = $v")
-    ).flatten
-    (if sets.isEmpty then 0.pure[ConnectionIO]
-     else (fr"update webhook set" ++ sets.intercalate(fr",") ++ fr"where id = $id").update.run) *>
-      (fr"select" ++ cols ++ fr"where h.id = $id").query[Webhook].option
+    (fr"select" ++ cols ++ fr"where h.id = $id for update of h").query[Webhook].option.flatMap {
+      case None => none[Webhook].pure[ConnectionIO]
+      case Some(cur) =>
+        // URL か形式が変わったら、新しい形式に合わせて URL を持ち直す（Slack・Teams なら暗号化する）
+        val urlSets = Option.when(url.isDefined || format.exists(_ != cur.format))(
+          urlSet(id, url.getOrElse(cur.url), format.getOrElse(cur.format))
+        )
+        val sets = List(
+          name.map(v => fr"name = $v"),
+          urlSets,
+          format.map(v => fr"format = $v"),
+          events.map(v => fr"events = ${v.toArray}"),
+          enabled.map(v => fr"enabled = $v")
+        ).flatten
+        (if sets.isEmpty then 0.pure[ConnectionIO]
+         else (fr"update webhook set" ++ sets.intercalate(fr",") ++ fr"where id = $id").update.run) *>
+          (fr"select" ++ cols ++ fr"where h.id = $id").query[Webhook].option
+    }
   }
 
   def delete(id: UUID): IO[Boolean] = tx(sql"delete from webhook where id = $id".update.run.map(_ > 0))
@@ -169,7 +222,7 @@ final class WebhookStore(xa: Transactor[IO]) extends TxStore(xa) {
   /** 送信期限の来たものを取得してロックし、f の結果を記録する（複数ノードで重複送信しないよう SKIP LOCKED）。 */
   def processDue(limit: Int)(f: WebhookItem => IO[OutboxResult]): IO[Int] = {
     val claim =
-      (fr"""select d.id, h.id, h.url, h.format, h.secret, h.enabled, d.event, d.page_id, d.detail::text, d.attempts,
+      (fr"""select d.id, h.id, h.url, h.url_enc, h.format, h.secret, h.secret_enc, h.enabled, d.event, d.page_id, d.detail::text, d.attempts,
                    p.title, coalesce(p.deleted_at is not null, true),""" ++ WebhookStore.restrictedSql(fr"d.page_id") ++
         fr""", w.id, w.name
             from webhook_delivery d join webhook h on h.id = d.webhook_id join workspace w on w.id = h.workspace_id

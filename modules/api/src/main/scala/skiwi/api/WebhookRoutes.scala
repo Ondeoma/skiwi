@@ -6,7 +6,7 @@ import io.circe.syntax.*
 import org.http4s.*
 import org.http4s.circe.CirceEntityCodec.*
 import skiwi.core.*
-import skiwi.db.{Store, Webhook, WebhookStore}
+import skiwi.db.{Secrets, Store, Webhook, WebhookStore}
 
 import java.util.UUID
 
@@ -43,7 +43,7 @@ final class WebhookRoutes(protected val store: Store,
                     "webhook.create",
                     "workspace",
                     wsId,
-                    Json.obj("name" -> h.name.asJson, "url" -> h.url.asJson, "events" -> h.events.asJson)
+                    Json.obj("name" -> h.name.asJson, "url" -> shownUrl(h).asJson, "events" -> h.events.asJson)
                   ) *>
                     Created(dto(h, withSecret = true))
               }
@@ -55,13 +55,15 @@ final class WebhookRoutes(protected val store: Store,
     withHook(req, id) {
       (s, _, h) =>
         body[UpdateWebhookReq](req) { b =>
-          validate(b.name, b.url, b.format, b.events) match {
+          // 伏せた URL のまま送られたら、今の URL のままにする
+          val url = b.url.map(_.trim).filterNot(u => Secrets.secretUrl(h.format) && u == shownUrl(h))
+          validate(b.name, url, b.format, b.events) match {
             case Some(m) => err(ErrorCode.InvalidInput, m)
             case None =>
               hooks.update(
                 id,
                 b.name.map(_.trim),
-                b.url.map(_.trim),
+                url,
                 b.format,
                 b.events.map(_.distinct),
                 b.enabled
@@ -75,7 +77,7 @@ final class WebhookRoutes(protected val store: Store,
                     h.workspaceId,
                     Json.obj(
                       "name" -> nh.name.asJson,
-                      "url" -> nh.url.asJson,
+                      "url" -> shownUrl(nh).asJson,
                       "events" -> nh.events.asJson,
                       "enabled" -> nh.enabled.asJson
                     )
@@ -93,7 +95,7 @@ final class WebhookRoutes(protected val store: Store,
           "webhook.delete",
           "workspace",
           h.workspaceId,
-          Json.obj("name" -> h.name.asJson, "url" -> h.url.asJson)
+          Json.obj("name" -> h.name.asJson, "url" -> shownUrl(h).asJson)
         ) *> NoContent()
     }
 
@@ -103,11 +105,16 @@ final class WebhookRoutes(protected val store: Store,
         svc.test(h, ws.name, s.user.name).flatMap((st, e) => Ok(WebhookTestDto(st.exists(_ / 100 == 2), st, e)))
     }
 
+  /** 返す・記録する URL（Slack・Teams の URL はそれ自体が鍵なので伏せる） */
+  private def shownUrl(h: Webhook): String =
+    if Secrets.secretUrl(h.format) then sbirds.auth.SecretBox.maskUrl(h.url) else h.url
+
+  /** 署名の秘密は、作ったときだけ返す */
   private def dto(h: Webhook, withSecret: Boolean = false) =
     WebhookDto(
       h.id,
       h.name,
-      h.url,
+      shownUrl(h),
       h.format,
       h.events,
       h.enabled,

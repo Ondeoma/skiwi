@@ -16,7 +16,8 @@ import skiwi.collab.{ClusterManager, Collab, CollabConfig}
 import doobie.implicits.*
 import skiwi.db.{
   AccessRequestStore, AttachmentStore, DocStore, OpsStore, CommentStore, ScimStore, SearchStore,
-  ShareStore, Store, WebhookStore, DatabaseStore, AutomationStore, InboundStore, BackupStore, IntegrationStore
+  ShareStore, Store, WebhookStore, DatabaseStore, AutomationStore, InboundStore, BackupStore, IntegrationStore,
+  Secrets
 }
 import skiwi.notify.Notifier
 import sbirds.mail.{SmtpConfig, SmtpMailer}
@@ -55,8 +56,10 @@ final case class AppConfig(
   unfurlNet: NetGuard.Policy = NetGuard.Policy.publicOnly,
   /** draw.io（diagrams.net）のエディタの URL。社内に置いたものを使うときに指定する。空にすると図を編集できない（表示はできる） */
   drawioUrl: String = AppConfig.DefaultDrawioUrl,
-  /** 外部サービスのトークンなどの暗号化に使う秘密の値（APP_SECRET. 16文字以上。全ノードで同じ値） */
+  /** 外部サービスのトークンなどの暗号化に使う秘密の値（APP_SECRET. 32文字以上。全ノードで同じ値） */
   appSecret: String = "",
+  /** 前の APP_SECRET（APP_SECRET_PREVIOUS. 入れ替えのときだけ. 読むときだけ使う） */
+  appSecretPrevious: List[String] = Nil,
   /**
    * skea → skiwi の連携のクライアントの初期登録（OAUTH_CLIENT_ID・OAUTH_CLIENT_SECRET・OAUTH_CLIENT_REDIRECT_URI・OAUTH_CLIENT_NAME）。
    * まだ登録されていないときだけ使う（管理画面での変更を優先する）
@@ -110,6 +113,8 @@ object Main extends IOApp.Simple {
         // 利用者が指定した URL へ接続するもの（社内のアドレスへの接続を断る。NetGuard）
         hookHttp <- NetGuard.client(cfg.webhookNet)
         unfurlHttp <- NetGuard.client(cfg.unfurlNet)
+        // 秘密の値（連携のトークン・Webhook の秘密と URL・公開リンクの値）を DB に暗号化して持つ鍵
+        box = Secrets.box(cfg.appSecret, cfg.appSecretPrevious)
         store = new Store(xa)
         // 本文のメンション・ToDo の担当は、そのページを閲覧できる人だけを記録する
         docs = new DocStore(xa, (pid, us) => store.userRoles(pid, us, cfg.api.adminGroups).map(_.keySet))
@@ -151,7 +156,7 @@ object Main extends IOApp.Simple {
         notifier = new Notifier(store, ops, cfg.smtp.map(new SmtpMailer(_)), cfg.publicUrl, cfg.api.adminGroups)
         search = new SearchRoutes(store, new SearchStore(xa), sess)
         attachSt = new AttachmentStore(xa)
-        shareSt = new ShareStore(xa)
+        shareSt = new ShareStore(xa, box)
         extractPermits <- Resource.eval(cats.effect.std.Semaphore[IO](2))
         indexer = new AttachmentIndexer(attachSt, blobs, extractPermits)
         attach = new AttachmentRoutes(
@@ -165,8 +170,8 @@ object Main extends IOApp.Simple {
           Some(indexer),
           cfg.attachmentQuotaBytes
         )
-        hookSt = new WebhookStore(xa)
-        dbSt = new DatabaseStore(xa)
+        hookSt = new WebhookStore(xa, box)
+        dbSt = new DatabaseStore(xa, box)
         autoSt = new AutomationStore(xa)
         autos = new Automations(autoSt, store, ops, dbSt, hookSt, cfg.taskTimezone, cfg.api.adminGroups)
         autoR = new AutomationRoutes(store, autoSt, sess, audit)
@@ -224,7 +229,7 @@ object Main extends IOApp.Simple {
           audit,
           http,
           cfg.publicUrl,
-          skiwi.auth.SecretBox.fromSecret(cfg.appSecret),
+          box,
           integCache
         )
         oauthR = new OAuthProviderRoutes(integSt, ops, store, sess, audit, cfg.api.cookieSecure, cfg.oauthClients)
@@ -252,6 +257,8 @@ object Main extends IOApp.Simple {
         scim = cfg.scimToken.map(t => new ScimRoutes(new ScimStore(xa), t, audit, collab.accessChanged, cfg.publicUrl))
         // 定期処理（停止時にキャンセルする）
         loops = List[IO[Unit]](
+          // 平文の秘密の値を暗号化し、前の形式・前の鍵の値を今の鍵に書き直す（起動のときに 1 回）
+          Secrets.migrate(xa, lock, box),
           purgeLoop(store, counter, lock),
           notificationPurgeLoop(ops, lock),
           trash.purgeLoop(lock.exclusive("trash-purge", 50.minutes)),

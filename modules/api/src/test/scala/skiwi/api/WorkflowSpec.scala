@@ -50,12 +50,12 @@ class WorkflowSpec extends DbSuite {
         val audit = new Audit(ops)
         val attSt = new AttachmentStore(xa)
         val blobs = new MemoryBlobStore
-        val hooks = new WebhookStore(xa)
+        val hooks = new WebhookStore(xa, DbSuite.box)
         val svc = new WebhookService(hooks, store, "https://skiwi.example.com", http, allowHttp = true)
-        val dbSt = new DatabaseStore(xa)
+        val dbSt = new DatabaseStore(xa, DbSuite.box)
         val shareR = new ShareRoutes(
           store,
-          new ShareStore(xa),
+          new ShareStore(xa, DbSuite.box),
           docs,
           attSt,
           new AttachmentRoutes(store, attSt, Some(blobs), sess),
@@ -465,6 +465,53 @@ class WorkflowSpec extends DbSuite {
           _ <- env.svc.runOnce
           _ = assertEquals(received.size, before)
         } yield ()
+      }
+    }
+  }
+
+  test("webhooks: Slack・Teams の URL は伏せて返し、DB には暗号化して持つ. 伏せたまま保存すると今の URL のまま") {
+    run {
+      val url = "https://chat.example.com/hooks/T000-abcdefgh-1234"
+      for {
+        (o, ot) <- user("hook-mask")
+        ws <- env.store.createWorkspace("伏せる", o.user.id)
+        (s1, h) <- call(
+          Some(ot),
+          Method.POST,
+          s"/api/workspaces/${ws.id}/webhooks",
+          Some(Json.obj(
+            "name" -> "slack".asJson,
+            "url" -> url.asJson,
+            "format" -> "slack".asJson,
+            "events" -> List("page.created").asJson
+          ))
+        )
+        _ = assertEquals(s1, Status.Created)
+        hid = UUID.fromString(h.hcursor.get[String]("id").toOption.get)
+        masked = "https://chat.example.com/…1234"
+        _ = assertEquals(h.hcursor.get[String]("url").toOption, Some(masked))
+        (_, lst) <- call(Some(ot), Method.GET, s"/api/workspaces/${ws.id}/webhooks")
+        _ = assertEquals(lst.hcursor.downArray.get[String]("url").toOption, Some(masked))
+        _ = assert(!lst.noSpaces.contains("abcdefgh"), lst.noSpaces)
+        // 伏せた URL のまま名前を変える
+        (s2, _) <- call(
+          Some(ot),
+          Method.PATCH,
+          s"/api/webhooks/$hid",
+          Some(Json.obj("name" -> "改名".asJson, "url" -> masked.asJson))
+        )
+        _ = assertEquals(s2, Status.Ok)
+        row <- sql"select url, url_enc, secret from webhook where id = $hid".query[(
+          Option[String],
+          Option[String],
+          Option[String]
+        )]
+          .unique.transact(xaOf)
+        stored <- env.hooks.get(hid).map(_.get)
+      } yield {
+        assertEquals((row._1, row._3), (None, None))
+        assert(row._2.exists(v => v.startsWith("v2:") && !v.contains("abcdefgh")), row)
+        assertEquals((stored.name, stored.url), ("改名", url))
       }
     }
   }

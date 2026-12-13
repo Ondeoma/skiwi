@@ -41,7 +41,7 @@ class BlocksDatabaseSpec extends DbSuite {
         val docs = new DocStore(xa)
         val sess = new SessionAuth(store, ops, apiCfg)
         val audit = new Audit(ops)
-        val dbSt = new DatabaseStore(xa)
+        val dbSt = new DatabaseStore(xa, DbSuite.box)
         val common = new FormRoutes(store, dbSt, sess, audit, "https://skiwi.example.com", rate).routes <+>
           new DatabaseRoutes(store, dbSt, ops, sess, audit).routes <+>
           new ApiRoutes(store, docs, ops, sess, audit, IO.unit, None, None, Some(dbSt)).routes

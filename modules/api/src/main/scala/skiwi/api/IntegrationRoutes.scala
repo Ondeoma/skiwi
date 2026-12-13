@@ -9,8 +9,8 @@ import org.http4s.circe.CirceEntityCodec.*
 import org.http4s.client.Client
 import org.http4s.headers.{Accept, Authorization}
 import sbirds.auth.Crypto
-import skiwi.auth.SecretBox
-import skiwi.db.IntegrationStore
+import sbirds.auth.SecretBox
+import skiwi.db.{IntegrationStore, Secrets}
 
 import java.time.Instant
 import java.util.UUID
@@ -307,8 +307,8 @@ final class IntegrationRoutes(services: List[LinkedService],
 
   def redirectUri(svc: LinkedService) = s"$publicUrl/api/integrations/${svc.name}/callback"
 
-  private def secretCtx(svc: LinkedService) = s"${svc.name}.client_secret"
-  private def tokenCtx(svc: LinkedService, uid: UUID) = s"${svc.name}.token:$uid"
+  private def secretCtx(svc: LinkedService) = Secrets.clientSecret(svc.name)
+  private def tokenCtx(svc: LinkedService, uid: UUID) = Secrets.integrationToken(svc.name, uid)
 
   private def load(svc: LinkedService, b: SecretBox): IO[IntegrationSettings] = st.settings(svc.name + ".").map { m =>
     def get(k: String) = m.get(s"${svc.name}.$k")

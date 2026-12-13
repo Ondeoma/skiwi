@@ -108,7 +108,7 @@ skea の管理者が、skiwi をクライアントとして登録する（環境
   - `POST /api/integrations/skea/lookup` `{keys}`: 本人のトークンで skea の `/api/tasks/lookup` を呼ぶ。60秒キャッシュする
   - 実装は skawau 連携と共通（`IntegrationRoutes`。skea 固有の部分は `LinkedService.skea`）
 - **トークンの保存**:
-  - AES-GCM で暗号化する。鍵は環境変数 `APP_SECRET`（16文字以上の秘密の値）から作る（兄弟のサービスと同じ）。
+  - sbirds-lib の `SecretBox`（AES-GCM・`<サービス>.token:<ユーザー>` を AAD）で暗号化する。鍵は環境変数 `APP_SECRET`（32文字以上の乱数）から作る（兄弟のサービスと同じ）。
 - **エディタでの表示**:
   - 本文の文字を書き換えず、表示の飾り（ProseMirror の decoration）でリンクにして、タイトルと状態を付ける。
   - そのため、既存のページにもそのまま効き、同時編集にも影響しない。

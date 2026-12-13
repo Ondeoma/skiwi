@@ -6,6 +6,7 @@ import cats.syntax.all.*
 import doobie.*
 import doobie.implicits.*
 import doobie.postgres.implicits.*
+import sbirds.auth.SecretBox
 
 import sbirds.shared.AppError
 import skiwi.core.ErrorCode
@@ -41,10 +42,21 @@ final case class PageShare(pageId: UUID,
 }
 
 object PageShare {
-  // 項目が多く自動導出できないため、2つの組に分けて読む
-  given Read[PageShare] =
+
+  /** 項目が多く自動導出できないため、2つの組に分けて読む. リンクの値は暗号文を box で開く（列: 平文, 暗号文） */
+  def read(box: SecretBox): Read[PageShare] =
     Read[(
-      (UUID, String, Boolean, Instant, Option[String], Option[Instant], Option[String], Boolean),
+      (
+        UUID,
+        Option[String],
+        Option[String],
+        Boolean,
+        Instant,
+        Option[String],
+        Option[Instant],
+        Option[String],
+        Boolean
+      ),
       (
         String,
         String,
@@ -57,8 +69,26 @@ object PageShare {
         Boolean
       )
     )]
-      .map { case ((a, b, c, d, e, f, g, h), (i, j, k, l, m, n, o, p, q)) =>
-        PageShare(a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p, q)
+      .map { case ((a, tok, tokEnc, c, d, e, f, g, h), (i, j, k, l, m, n, o, p, q)) =>
+        PageShare(
+          a,
+          box.reveal(tokEnc, tok, Secrets.shareToken(a)).getOrElse(""),
+          c,
+          d,
+          e,
+          f,
+          g,
+          h,
+          i,
+          j,
+          k,
+          l,
+          m,
+          n,
+          o,
+          p,
+          q
+        )
       }
 }
 
@@ -111,10 +141,13 @@ object ShareStore {
   val ReleaseKeep = 100
 }
 
-final class ShareStore(xa: Transactor[IO]) extends TxStore(xa) {
+/** 公開リンク. リンクの値は、引くためのハッシュ（token_hash）と表示し直すための暗号文（token_enc）で持つ */
+final class ShareStore(xa: Transactor[IO], box: SecretBox) extends TxStore(xa) {
+
+  private given Read[PageShare] = PageShare.read(box)
 
   private val shareCols =
-    fr"""s.page_id, s.token, s.include_children, s.created_at, u.name, s.expires_at, s.password_hash, s.hide_header, s.sidebar,
+    fr"""s.page_id, s.token, s.token_enc, s.include_children, s.created_at, u.name, s.expires_at, s.password_hash, s.hide_header, s.sidebar,
          s.mode, s.published_at, pu.name, s.starts_at, s.slug, s.indexable, s.description, s.show_releases"""
   private val shareFrom =
     fr"from page_share s left join app_user u on u.id = s.created_by left join app_user pu on pu.id = s.published_by"
@@ -142,9 +175,12 @@ final class ShareStore(xa: Transactor[IO]) extends TxStore(xa) {
     val setAll =
       (if sets.isEmpty then List(fr"include_children = page_share.include_children") else sets).intercalate(fr",")
     val ins =
-      fr"""insert into page_share (page_id, token, include_children, created_by, expires_at, password_hash, hide_header, sidebar,
+      fr"""insert into page_share (page_id, token_hash, token_enc, include_children, created_by, expires_at, password_hash, hide_header, sidebar,
                                    mode, starts_at, slug, indexable, description, show_releases)
-           values ($pageId, $token, $inc, $by, ${u.expiresAt.flatten}, ${u.passwordHash.flatten}, ${u.hideHeader.getOrElse(
+           values ($pageId, ${SecretBox.hash(token)}, ${box.encrypt(
+          token,
+          Secrets.shareToken(pageId)
+        )}, $inc, $by, ${u.expiresAt.flatten}, ${u.passwordHash.flatten}, ${u.hideHeader.getOrElse(
           false
         )},
                    ${u.sidebar.getOrElse("auto")}, ${u.mode.getOrElse(
@@ -221,7 +257,8 @@ final class ShareStore(xa: Transactor[IO]) extends TxStore(xa) {
 
   /** リンク（トークンまたはURL名）が有効なら、公開範囲のページ一覧（先頭が公開したページ）。現在の内容による。 */
   def resolve(key: String): IO[Option[(PageShare, List[SharedPage])]] = tx {
-    (fr"select" ++ cols ++ fr"where s.token = $key or s.slug = ${key.toLowerCase}").query[PageShare].to[List].map(
+    (fr"select" ++ cols ++ fr"""where s.token_hash = ${SecretBox.hash(key)} or (s.token_hash is null and s.token = $key)
+                                or s.slug = ${key.toLowerCase}""").query[PageShare].to[List].map(
       _.headOption
     ).flatMap {
       case None => none[(PageShare, List[SharedPage])].pure[ConnectionIO]

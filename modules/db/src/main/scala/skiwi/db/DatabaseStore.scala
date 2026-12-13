@@ -6,6 +6,7 @@ import cats.syntax.all.*
 import doobie.*
 import doobie.implicits.*
 import doobie.postgres.implicits.*
+import sbirds.auth.SecretBox
 
 import java.time.Instant
 import java.util.UUID
@@ -43,15 +44,22 @@ final case class DbForm(id: UUID,
                         lastAt: Option[Instant],
                         useCount: Int)
 object DbForm {
-  given Read[DbForm] =
+
+  /** フォームの値は暗号文を box で開く（列: 平文, 暗号文） */
+  def read(box: SecretBox): Read[DbForm] =
     Read[(
-      (UUID, UUID, String, String, Option[String], String, Boolean),
+      (UUID, UUID, Option[String], Option[String], String, Option[String], String, Boolean),
       (Option[String], Boolean, Option[UUID], Option[String], Instant, Option[Instant], Int)
     )]
-      .map { case ((a, b, c, d, e, f, g), (h, i, j, k, l, m, n)) => DbForm(a, b, c, d, e, f, g, h, i, j, k, l, m, n) }
+      .map { case ((a, b, tok, tokEnc, d, e, f, g), (h, i, j, k, l, m, n)) =>
+        DbForm(a, b, box.reveal(tokEnc, tok, Secrets.formToken(a)).getOrElse(""), d, e, f, g, h, i, j, k, l, m, n)
+      }
 }
 
-final class DatabaseStore(xa: Transactor[IO]) extends TxStore(xa) {
+/** データベース. フォームの値は、引くためのハッシュ（token_hash）と表示し直すための暗号文（token_enc）で持つ */
+final class DatabaseStore(xa: Transactor[IO], box: SecretBox) extends TxStore(xa) {
+
+  private given Read[DbForm] = DbForm.read(box)
 
   def get(pageId: UUID): IO[Option[DatabaseDef]] = tx(
     sql"""select d.page_id, d.props::text, d.views::text, d.updated_at from page_database d join page p on p.id = d.page_id
@@ -137,13 +145,16 @@ final class DatabaseStore(xa: Transactor[IO]) extends TxStore(xa) {
   // ---------------------------------------------------------------- フォーム
 
   private val fcols =
-    fr"""f.id, f.database_page_id, f.token, f.title, f.description, f.fields::text, f.require_login, f.respondent_prop, f.enabled,
+    fr"""f.id, f.database_page_id, f.token, f.token_enc, f.title, f.description, f.fields::text, f.require_login, f.respondent_prop, f.enabled,
                            f.created_by, u.name, f.created_at, f.last_at, f.use_count from db_form f left join app_user u on u.id = f.created_by"""
   def forms(dbPageId: UUID): IO[List[DbForm]] =
     tx((fr"select" ++ fcols ++ fr"where f.database_page_id = $dbPageId order by f.created_at").query[DbForm].to[List])
   def form(id: UUID): IO[Option[DbForm]] = tx((fr"select" ++ fcols ++ fr"where f.id = $id").query[DbForm].option)
   def formByToken(token: String): IO[Option[DbForm]] =
-    tx((fr"select" ++ fcols ++ fr"where f.token = $token").query[DbForm].option)
+    tx((fr"select" ++ fcols ++
+      fr"where f.token_hash = ${SecretBox.hash(token)} or (f.token_hash is null and f.token = $token)").query[
+      DbForm
+    ].option)
   def createForm(dbPageId: UUID,
                  token: String,
                  title: String,
@@ -151,13 +162,19 @@ final class DatabaseStore(xa: Transactor[IO]) extends TxStore(xa) {
                  fields: String,
                  requireLogin: Boolean,
                  respondentProp: Option[String],
-                 by: UUID): IO[DbForm] = tx(
-    sql"""insert into db_form (database_page_id, token, title, description, fields, require_login, respondent_prop, created_by)
-          values ($dbPageId, $token, $title, $description, $fields::jsonb, $requireLogin, $respondentProp, $by) returning id""".query[
-      UUID
-    ].unique
-      .flatMap(id => (fr"select" ++ fcols ++ fr"where f.id = $id").query[DbForm].unique)
-  )
+                 by: UUID): IO[DbForm] = {
+    val id = UUID.randomUUID()
+    tx(
+      sql"""insert into db_form (id, database_page_id, token_hash, token_enc, title, description, fields, require_login,
+                                 respondent_prop, created_by)
+            values ($id, $dbPageId, ${SecretBox.hash(token)}, ${box.encrypt(
+          token,
+          Secrets.formToken(id)
+        )}, $title, $description,
+                    $fields::jsonb, $requireLogin, $respondentProp, $by)""".update.run *>
+        (fr"select" ++ fcols ++ fr"where f.id = $id").query[DbForm].unique
+    )
+  }
   def updateForm(id: UUID,
                  title: String,
                  description: Option[String],

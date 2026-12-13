@@ -16,7 +16,7 @@ val flywayV = "11.3.0"
 lazy val sbirdsLib = sys.env
   .get("SBIRDS_LIB")
   .map(p => file(p).getCanonicalFile.toURI)
-  .getOrElse(uri("https://github.com/Ondeoma/sbirds-lib.git#v0.5.24"))
+  .getOrElse(uri("https://github.com/Ondeoma/sbirds-lib.git#v0.5.25"))
 lazy val libSharedJVM = ProjectRef(sbirdsLib, "sharedJVM")
 lazy val libSharedJS = ProjectRef(sbirdsLib, "sharedJS")
 lazy val libObserve = ProjectRef(sbirdsLib, "observe")
@@ -71,7 +71,7 @@ lazy val core = (project in file("modules/core"))
   .settings(commonTest)
 
 lazy val db = (project in file("modules/db"))
-  .dependsOn(core, libObserve, libDb, libOauth)
+  .dependsOn(core, libObserve, libDb, libAuth, libOauth)
   .settings(commonTest)
   .settings(
     libraryDependencies ++= Seq(
@@ -86,11 +86,6 @@ lazy val db = (project in file("modules/db"))
     )
   )
 
-// サービス固有の認証の部品（SecretBox. OIDC・Crypto は sbirds-lib の auth）
-lazy val auth = (project in file("modules/auth"))
-  .dependsOn(core, libAuth)
-  .settings(commonTest)
-
 lazy val notifier = (project in file("modules/notify"))
   // circe-parser は db から。テストは db の DbSuite を使う
   // observe は db 経由でも入るが、"compile;test->test" の指定では observe のライブラリ（otel4s など）がクラスパスに入らないため直接も指定する
@@ -101,7 +96,7 @@ lazy val api = (project in file("modules/api"))
   .dependsOn(
     core,
     db % "compile;test->test",
-    auth,
+    libAuth,
     shared.jvm,
     libObserve,
     libHttp,
@@ -146,7 +141,7 @@ lazy val app = (project in file("modules/app"))
   )
 
 lazy val root = (project in file("."))
-  .aggregate(shared.jvm, shared.js, web, core, db, auth, notifier, api, collab, app)
+  .aggregate(shared.jvm, shared.js, web, core, db, notifier, api, collab, app)
   .settings(name := "skiwi", publish / skip := true)
 
 // JDK 25 以上でビルドする（本番も JDK 25 で動かす）

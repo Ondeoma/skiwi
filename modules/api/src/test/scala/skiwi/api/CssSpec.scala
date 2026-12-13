@@ -37,7 +37,7 @@ class CssSpec extends DbSuite {
           (new CssRoutes(store, sess, audit).routes <+>
             new ShareRoutes(
               store,
-              new ShareStore(xa),
+              new ShareStore(xa, DbSuite.box),
               new DocStore(xa),
               attSt,
               new AttachmentRoutes(store, attSt, None, sess),

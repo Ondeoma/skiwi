@@ -45,7 +45,7 @@ class PublishingSpec extends DbSuite {
         val blobs = new MemoryBlobStore
         val shareR = new ShareRoutes(
           store,
-          new ShareStore(xa),
+          new ShareStore(xa, DbSuite.box),
           docs,
           attSt,
           new AttachmentRoutes(store, attSt, Some(blobs), sess),

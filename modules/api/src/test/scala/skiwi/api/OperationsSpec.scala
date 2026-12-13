@@ -46,8 +46,8 @@ class OperationsSpec extends DbSuite {
         val audit = new Audit(ops)
         val attSt = new AttachmentStore(xa)
         val blobs = new MemoryBlobStore
-        val hookSt = new WebhookStore(xa)
-        val dbSt = new DatabaseStore(xa)
+        val hookSt = new WebhookStore(xa, DbSuite.box)
+        val dbSt = new DatabaseStore(xa, DbSuite.box)
         val autoSt = new AutomationStore(xa)
         val autos = new Automations(autoSt, store, ops, dbSt, hookSt)
         val comments = new CommentStore(xa)

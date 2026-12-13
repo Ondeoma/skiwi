@@ -7,7 +7,7 @@ import java.util.UUID
 
 // ---------------------------------------------------------------- 設定のAPI
 
-/** secret は作成時だけ返す（署名の確認用） */
+/** secret は作成時だけ返す（署名の確認用）。url は、Slack・Teams のとき伏せた値（ホストと末尾 4 文字） */
 final case class WebhookDto(id: UUID,
                             name: String,
                             url: String,

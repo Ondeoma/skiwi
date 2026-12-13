@@ -10,7 +10,6 @@ import org.http4s.client.Client
 import org.http4s.dsl.io.*
 import org.http4s.headers.{Authorization, Location}
 import sbirds.auth.Crypto
-import skiwi.auth.SecretBox
 import skiwi.core.*
 import skiwi.db.*
 
@@ -22,7 +21,7 @@ class IntegrationSpec extends DbSuite {
 
   private val apiCfg = ApiConfig(adminGroups = Set("skea-admins"), cookieSecure = false)
   private val skeaUrl = "https://skea.test"
-  private val box = SecretBox.fromSecret("integration-spec-secret-0123456789")
+  private val box = Secrets.box("integration-spec-secret-0123456789", Nil)
 
   /** 偽の skea が受け取ったもの */
   final case class Seen(token: Option[(Option[Authorization], UrlForm)] = None,
@@ -272,8 +271,8 @@ class IntegrationSpec extends DbSuite {
         _ = assertEquals(s1.hcursor.get[Boolean]("connected"), Right(true))
         // 保存したトークンは暗号化されている
         enc <- env.ist.token("skea", u.id).map(_.get)
-        _ = assert(!enc.contains("skea_"))
-        _ = assert(box.decrypt(enc, s"skea.token:${u.id}").exists(_.startsWith("skea_")))
+        _ = assert(!enc.contains("skea_") && enc.startsWith(box.currentPrefix), enc)
+        _ = assert(box.decrypt(enc, Secrets.integrationToken("skea", u.id)).exists(_.startsWith("skea_")))
         // 拒否・交換の失敗は ?skea=denied / error で戻る
         (r2, _) <- call(ut, Method.GET, "/api/integrations/skea/connect")
         st2 = r2.headers.get[Location].get.uri.query.params("state")
@@ -478,7 +477,8 @@ class IntegrationSpec extends DbSuite {
         (skea, _) <- call(ut, Method.GET, s"/api/integrations/skea/items/$f1/summary")
         _ = assertEquals(skea.status, Status.NotFound)
         // 相手でトークンが失効していたら、連携を外す
-        tok <- env.ist.token("smohua", u.id).map(_.flatMap(box.decrypt(_, s"smohua.token:${u.id}")).get)
+        tok <-
+          env.ist.token("smohua", u.id).map(_.flatMap(box.decrypt(_, Secrets.integrationToken("smohua", u.id))).get)
         _ <- env.revokedTokens.update(_ + tok)
         (_, d2) <- call(ut, Method.GET, s"/api/integrations/smohua/items/$f1/summary")
         _ = assertEquals(d2.hcursor.get[Boolean]("connected"), Right(false))
@@ -492,7 +492,7 @@ class IntegrationSpec extends DbSuite {
     assertEquals(box.decrypt(enc, "skea.token:a"), Some("skea_token"))
     assertEquals(box.decrypt(enc, "skea.token:b"), None)
     // 別の APP_SECRET の鍵では読めない
-    assertEquals(SecretBox.fromSecret("another-secret-0123456789").decrypt(enc, "skea.token:a"), None)
+    assertEquals(Secrets.box("another-secret-0123456789abcdefgh", Nil).decrypt(enc, "skea.token:a"), None)
     assertEquals(safeReturnTo(Some("/\\evil")), None)
     assertEquals(safeReturnTo(None), Some("/"))
   }

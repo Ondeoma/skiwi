@@ -29,8 +29,7 @@ skiwi は、チームのための Wiki です（ブロックエディタ・同�
 |---|---|
 | `modules/shared` | バックエンドと画面（Scala.js）で共有する API の型（circe）。日時は `Timestamp`（JVM では `Instant`、JS では ISO 文字列） |
 | `modules/core` | ドメインの純粋なロジック（権限の解決 `Acl`・並び順 `FractionalIndex`・エージェント専用アカウント） |
-| `modules/db` | doobie のストア（`Store` / `DocStore` / `OpsStore` / `ScimStore` / `DatabaseStore` など）と Flyway のマイグレーション |
-| `modules/auth` | OIDC（Authorization Code + PKCE）、暗号化（`SecretBox`） |
+| `modules/db` | doobie のストア（`Store` / `DocStore` / `OpsStore` / `ScimStore` / `DatabaseStore` など）と Flyway のマイグレーション。秘密の値の暗号化の文脈と起動のときの移し替え（`Secrets`. 暗号化は sbirds-lib の `SecretBox`） |
 | `modules/storage` | S3 互換ストレージ（添付ファイル。開発は ScalaS3） |
 | `modules/notify` | メール（`mail_outbox` を送信するワーカー、SMTP） |
 | `modules/observe` | 観測（OpenTelemetry: otel4s）。HTTP・SQL・外への呼び出しのトレース、業務のメトリクス、ログ（トレースの ID・操作したユーザー付き）を OTLP で skorimako に送る |
@@ -95,7 +94,8 @@ java -cp 'dist/lib/*' skiwi.app.Main
 | `OIDC_ISSUER` / `OIDC_CLIENT_ID` / `OIDC_CLIENT_SECRET` | OIDC。Issuer は `/.well-known/openid-configuration` の issuer と末尾のスラッシュまで一致させる。Redirect URI は `${PUBLIC_URL}/auth/callback`。ログアウトでは IdP からもログアウトし、`${PUBLIC_URL}/` に戻る |
 | `OIDC_GROUPS_CLAIM` | 所属グループのクレーム名（既定 `groups`） |
 | `ADMIN_GROUPS` | システム管理者にするグループ（カンマ区切り）。全ページを編集できる |
-| `APP_SECRET` | 秘密の値の暗号化（外部サービスのトークン・client_secret）に使う16文字以上の値。全ノードで同じ値（`openssl rand -base64 32` など） |
+| `APP_SECRET` | 秘密の値の暗号化（外部サービスのトークン・client_secret・Webhook の署名の秘密と Slack・Teams の URL・公開リンクとフォームの値）に使う32文字以上の乱数。32文字未満では起動しない。全ノードで同じ値（`openssl rand -base64 48` など） |
+| `APP_SECRET_PREVIOUS` | 前の `APP_SECRET`（カンマ区切りで複数可）。入れ替えのときだけ入れる。起動のときに保存済みの値を今の鍵で書き直すので、ログの `[secret-rewrap]` を確かめてから外す |
 | `STATIC_DIR` | ビルド済みの画面（`dist/static`） |
 | `S3_ENDPOINT` / `S3_BUCKET` / `S3_ACCESS_KEY` / `S3_SECRET_KEY` | 添付ファイル（未設定なら添付は使えない）。`S3_REGION`（既定 us-east-1）・`S3_PATH_STYLE`（既定 true） |
 | `CLAMAV` / `CLAMAV_ON_FAIL` / `CLAMAV_MAX_MB` | 保存の前のウイルスチェック（clamd の `host:port`。未設定なら調べない）。対象は添付ファイル（バックアップは調べない）。ウイルスなら保存しない（SBL-1101）。clamd につながらないときは `reject`（既定。SBL-9501 で断る）か `allow`（調べずに保存）。`CLAMAV_MAX_MB`（既定 100）より大きいものは調べない |
@@ -365,7 +365,7 @@ skea／skawau との連携・APIトークン・API の説明書・管理者向�
 ## skea・skawau 連携（タスクID・ファイルのリンクの表示）
 本文中の skea のタスクID（`SKEA-123` など）をリンクにしてタイトルと状態を横に出し、skawau のファイル・フォルダのリンク（`…/view/{ID}` など）にファイル名を出す。
 取り決めは [docs/skea-integration.md](docs/skea-integration.md)・[docs/skawau-integration.md](docs/skawau-integration.md)。どちらも同じ仕組み（`IntegrationRoutes`。サービスごとの違いは `LinkedService`）。`/api/integrations/…` は画面のログイン（Cookie）だけで使え、skiwi の API トークンでは使えない（連携先のデータまでトークンの範囲を広げないため）。
-- **設定（管理者）**: 画面右上の自分のアイコンのメニューの「外部連携」（`/admin/integrations`）で、連携先ごとに URL・client_id・client_secret（skea は対象のプロジェクトキーも）を入れる。画面に出る redirect_uri（`${PUBLIC_URL}/api/integrations/{skea|skawau}/callback`）を相手側に登録する。トークンと client_secret は `APP_SECRET` から作った鍵で暗号化して保存する。
+- **設定（管理者）**: 画面右上の自分のアイコンのメニューの「外部連携」（`/admin/integrations`）で、連携先ごとに URL・client_id・client_secret（skea は対象のプロジェクトキーも）を入れる。画面に出る redirect_uri（`${PUBLIC_URL}/api/integrations/{skea|skawau}/callback`）を相手側に登録する。トークンと client_secret は `APP_SECRET` から作った鍵（sbirds-lib の `SecretBox`）で暗号化して保存する。
 - **連携（各ユーザー）**: 画面右上の自分のアイコンのメニューの「🔗 skea と連携」「🔗 skawau と連携」→ 相手の許可画面（OAuth 2.0 認可コード + PKCE S256）→ 戻ると、読み取り専用のトークンを AES-GCM で暗号化して保存する（`integration_connection`）。state と code_verifier は DB に10分保存（複数ノード対応）。解除は相手の `/oauth/revoke` を呼んでから削除。
 - **表示**: ProseMirror の decoration だけで行い、本文は書き換えない（`frontend/src/editor/SkeaTasks.ts`・`SkawauFiles.ts`、共通部分は `linkedDecorations.ts`）。コードブロック・インラインコードの中は対象外。閲覧中はクリックで開き、編集中は Ctrl/⌘+クリックか、横の表示のクリックで新しいタブに開く。skawau は、貼り付けたままの URL を閲覧中は隠して「📄 ファイル名」だけにし、文字を付けたリンクは文字のまま（マウスを乗せると名前）。未連携の人には何も足さない（skea はリンクだけ）。ゲスト向けの公開ページ・版のプレビューでは何もしない。
 - **取得**: `POST /api/integrations/{skea|skawau}/lookup {keys}`（100件まで）で本人のトークンを使い、skea の `/api/tasks/lookup`・skawau の `/api/files/lookup` を呼ぶ。(サービス, ユーザー, キー) ごとに60秒キャッシュ。相手が 401 を返したら連携を消して `connected:false`。

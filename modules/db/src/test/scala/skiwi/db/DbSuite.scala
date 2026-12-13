@@ -23,3 +23,9 @@ trait DbSuite extends CatsEffectSuite {
     protected def withFilter(p: A => Boolean): IO[A] = io
   }
 }
+
+object DbSuite {
+
+  /** テストで秘密の値の暗号化に使う鍵（APP_SECRET は 32 文字以上） */
+  val box: sbirds.auth.SecretBox = Secrets.box("skiwi-test-secret-0123456789abcdef", Nil)
+}

@@ -55,10 +55,10 @@ object Config {
       }
       secret <- opt("APP_SECRET") match {
         case Some(s) if s.toLowerCase.contains("change-me") => Left("APP_SECRET が雛形の値のままです。ランダムな値にしてください")
-        case Some(s) if s.length >= 16 => Right(s)
-        case Some(_) => Left("APP_SECRET は16文字以上にしてください")
-        case None if devLogin => Right("skiwi-development-secret")
-        case None => Left("APP_SECRET（16文字以上の秘密の値。全ノードで同じ値）を設定してください")
+        case Some(s) => sbirds.auth.SecretBox.checkSecret(s)
+        case None if devLogin => Right("skiwi-development-secret-0123456789")
+        case None =>
+          Left(s"APP_SECRET（${sbirds.auth.SecretBox.MinSecretLength}文字以上の秘密の値。全ノードで同じ値）を設定してください")
       }
       oauthClients <- parseOAuthClients
       // RATE_LIMIT_AUTH・RATE_LIMIT_PUBLIC（IP ごとの1分あたりの回数. 0 で制限しない）・TRUSTED_PROXIES
@@ -140,6 +140,7 @@ object Config {
         // 空にすると図を編集できない（空のまま使う）
         drawioUrl = sys.env.get("DRAWIO_URL").map(_.trim.stripSuffix("/")).getOrElse(AppConfig.DefaultDrawioUrl),
         appSecret = secret,
+        appSecretPrevious = sbirds.auth.SecretBox.previous(opt("APP_SECRET_PREVIOUS")),
         oauthClientSeed =
           (opt("OAUTH_CLIENT_ID"), opt("OAUTH_CLIENT_SECRET"), opt("OAUTH_CLIENT_REDIRECT_URI")).mapN((id, sec, uri) =>
             SaveOAuthClientReq(id, Some(sec), uri, opt("OAUTH_CLIENT_NAME").getOrElse("skea"))

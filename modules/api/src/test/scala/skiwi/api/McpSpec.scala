@@ -40,7 +40,7 @@ class McpSpec extends DbSuite {
           new PageExtraRoutes(store, docs, ops, sess, audit).routes <+>
           new CommentRoutes(store, new CommentStore(xa), ops, sess, audit, new Mentions(store, ops, sess)).routes <+>
           new SearchRoutes(store, new SearchStore(xa), sess).routes <+>
-          new DatabaseRoutes(store, new DatabaseStore(xa), ops, sess, audit).routes <+>
+          new DatabaseRoutes(store, new DatabaseStore(xa, DbSuite.box), ops, sess, audit).routes <+>
           new ContentEditRoutes(
             store,
             docs,

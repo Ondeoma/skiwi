@@ -38,7 +38,7 @@ class FeaturesSpec extends DbSuite {
         val attSt = new AttachmentStore(xa)
         val blobs = new MemoryBlobStore
         val attach = new AttachmentRoutes(store, attSt, Some(blobs), sess)
-        val shares = new ShareStore(xa)
+        val shares = new ShareStore(xa, DbSuite.box)
         val app =
           (new ApiRoutes(store, docs, ops, sess, audit, IO.unit, Some(shares)).routes <+>
             new TrashRoutes(store, sess, audit, Some(blobs)).routes <+>
