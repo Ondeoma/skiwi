@@ -71,6 +71,9 @@ final case class TrashedWorkspace(id: UUID, name: String, deletedAt: Instant, de
 /** すべての永続化操作。各メソッドは1トランザクションで実行される。 */
 final class Store(xa: Transactor[IO]) extends TxStore(xa) {
 
+  /** セッションの表の SQL（sbirds-lib. ログインの途中の状態は期限の決め方が違うので、ここで書く）. */
+  private val sessions = SessionSql()
+
   // ---------------------------------------------------------------- users / groups
 
   /**
@@ -152,26 +155,26 @@ final class Store(xa: Transactor[IO]) extends TxStore(xa) {
                     userId: UUID,
                     expiresAt: Instant,
                     claims: Option[String] = None): IO[Unit] = tx(
-    sql"insert into session (token_hash, user_id, expires_at, sso_claims) values ($tokenHash, $userId, $expiresAt, $claims)".update.run.void
+    sessions.create(tokenHash, userId, expiresAt, claims)
   )
 
   /** セッションに持った、アプリの一覧・アカウントの確かめに要る項目（OIDC でログインしたとき. AppNames.fromStored で読む）. */
   def sessionClaims(tokenHash: Array[Byte]): IO[Option[String]] =
-    tx(sql"select coalesce(sso_claims, id_token) from session where token_hash = $tokenHash".query[Option[
-      String
-    ]].option.map(_.flatten))
+    tx(sessions.claimsOf(tokenHash))
 
   def deleteSession(tokenHash: Array[Byte]): IO[Unit] =
-    tx(sql"delete from session where token_hash = $tokenHash".update.run.void)
+    tx(sessions.delete(tokenHash)).void
 
   def findSession(tokenHash: Array[Byte], now: Instant): IO[Option[(User, List[Group])]] = tx {
-    sql"""select u.id, u.sub, u.email, u.name
-          from session s join app_user u on u.id = s.user_id
-          where s.token_hash = $tokenHash and s.expires_at > $now and not u.disabled and u.idp_revoked_at is null"""
-      .query[User].option.flatMap {
-        case None => none[(User, List[Group])].pure[ConnectionIO]
-        case Some(u) => groupsOfC(u.id).map(gs => Some((u, gs)))
-      }
+    sessions.owner[User](
+      tokenHash,
+      now,
+      fr"u.id, u.sub, u.email, u.name",
+      Some(fr"not u.disabled and u.idp_revoked_at is null")
+    ).flatMap {
+      case None => none[(User, List[Group])].pure[ConnectionIO]
+      case Some(u) => groupsOfC(u.id).map(gs => Some((u, gs)))
+    }
   }
 
   def purgeExpiredSessions(now: Instant): IO[Int] = tx(sql"delete from session where expires_at <= $now".update.run)

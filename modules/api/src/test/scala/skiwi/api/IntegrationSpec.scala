@@ -124,7 +124,7 @@ class IntegrationSpec extends DbSuite {
         xa <- Database.transactor(c)
         seen <- Resource.eval(Ref.of[IO, Seen](Seen()))
         revoked <- Resource.eval(Ref.of[IO, Set[String]](Set.empty))
-        cache <- Resource.eval(Ref.of[IO, Map[(String, UUID, String), (Long, Option[Json])]](Map.empty))
+        cache <- Resource.eval(IntegrationRoutes.newCache)
       } yield {
         val store = new Store(xa)
         val ops = new OpsStore(xa)

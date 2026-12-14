@@ -28,7 +28,7 @@ final class BackupService(store: Store,
                           backups: BackupStore,
                           blobs: Option[BlobStore],
                           publicUrl: String,
-                          tz: String = "Asia/Tokyo") {
+                          tz: String = sbirds.http.TimeZones.Default) {
   private val base = publicUrl.stripSuffix("/")
 
   /** すべてのページを読むための管理者の権限 */

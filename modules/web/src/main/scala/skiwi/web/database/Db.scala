@@ -504,10 +504,7 @@ object Db {
 
   // ---------------------------------------------------------------- CSV
 
-  private def csvCell(s: String): String =
-    if (s.exists(c => c == '"' || c == ',' || c == '\r' || c == '\n')) "\"" + s.replace("\"", "\"\"") + "\"" else s
-
-  /** 表示している列で CSV を作る（Excel で開けるよう先頭に BOM を付ける） */
+  /** 表示している列で CSV を作る（Excel で開けるよう先頭に BOM を付け、数式に見える値は先頭に ' を付ける） */
   def toCsv(props: List[DbProp], rows: List[DbRow], ctx: Ctx): String = {
     val head = "名前" :: props.map(_.name)
     val lines = rows.map(r =>
@@ -521,35 +518,12 @@ object Db {
         }
       }
     )
-    "﻿" + (head :: lines).map(_.map(csvCell).mkString(",")).mkString("\r\n") + "\r\n"
+    sbirds.shared.Csv.render(head :: lines)
   }
 
-  /** CSV を読む（引用符・改行を含む値に対応） */
-  def parseCsv(src: String): List[List[String]] = {
-    val s = if (src.startsWith("﻿")) src.substring(1) else src
-    val rows = List.newBuilder[List[String]]
-    var row = List.newBuilder[String]
-    var rowLen = 0
-    val cell = new StringBuilder
-    var q = false
-    var i = 0
-    while (i < s.length) {
-      val c = s(i)
-      if (q) {
-        if (c == '"' && i + 1 < s.length && s(i + 1) == '"') { cell += '"'; i += 1 }
-        else if (c == '"') q = false
-        else cell += c
-      } else if (c == '"') q = true
-      else if (c == ',') { row += cell.result(); rowLen += 1; cell.clear() }
-      else if (c == '\n' || c == '\r') {
-        if (c == '\r' && i + 1 < s.length && s(i + 1) == '\n') i += 1
-        row += cell.result(); rows += row.result(); row = List.newBuilder; rowLen = 0; cell.clear()
-      } else cell += c
-      i += 1
-    }
-    if (cell.nonEmpty || rowLen > 0) { row += cell.result(); rows += row.result() }
-    rows.result().filter(_.exists(_.trim.nonEmpty))
-  }
+  /** CSV を読む（引用符・改行を含む値に対応. 空の行は飛ばし、書き出したときに付けた数式の対策の ' は外す） */
+  def parseCsv(src: String): List[List[String]] =
+    sbirds.shared.Csv.parseNonBlank(src).map(_.map(sbirds.shared.Csv.unprotect))
 
   /** ファイルの中身を文字列に: UTF-8（読めなければ Excel などの Shift_JIS）。先頭の BOM は除く */
   def decodeText(data: js.Any): String = {

@@ -254,7 +254,7 @@ object Importer {
         .map(f => f.drop(dir.length).stripPrefix("/") -> "")
     }
     val extra = (listed ++ stored).filter((h, _) => isFile(h) && !used(full(h))).distinctBy((h, _) => full(h))
-    val esc = (s: String) => s.replace("&", "&amp;").replace("<", "&lt;").replace("\"", "&quot;")
+    val esc = sbirds.shared.Html.escape
     val list =
       if (extra.isEmpty) ""
       else extra.map((h, t) =>

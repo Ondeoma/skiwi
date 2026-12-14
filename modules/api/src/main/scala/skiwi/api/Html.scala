@@ -1,19 +1,9 @@
 package skiwi.api
 
-/** HTML の文字参照（エスケープ）と、外部・添付の HTML の読み取り。 */
+/** HTML の文字参照（エスケープ. sbirds-lib）と、外部・添付の HTML の読み取り。 */
 object Html {
 
-  /** 本文・属性値に入れる文字を文字参照にする。 */
-  def escape(s: String): String =
-    s.flatMap {
-      case '<' => "&lt;"; case '>' => "&gt;"; case '&' => "&amp;"; case '"' => "&quot;"; case '\'' => "&#39;"
-      case c => c.toString
-    }
-
-  /** よく使う文字参照を元の文字に戻す（&amp; は最後に戻す。"&amp;lt;" を "<" にしないため）。 */
-  def unescape(s: String): String =
-    s.replace("&nbsp;", " ").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"")
-      .replace("&#39;", "'").replace("&#x27;", "'").replace("&amp;", "&")
+  export sbirds.shared.Html.{escape, unescape}
 
   // ---------------------------------------------------------------- 外部・添付の HTML の読み取り
   // 正規表現（[^>]* や .*? の組み合わせ）は、「<」だけが並ぶ壊れた入力で二乗の時間がかかる。

@@ -15,8 +15,6 @@ import skiwi.db.{Attachment, AttachmentStore, Store}
 import sbirds.http.BodyLimit
 import sbirds.storage.BlobStore
 
-import java.net.URLEncoder
-import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.util.{HexFormat, UUID}
 
@@ -186,12 +184,6 @@ final class AttachmentRoutes(protected val store: Store,
       .flatMap(_.parameters.get(CIString("filename*"))) // http4sがRFC 5987デコード済みの値を返す
       .filter(_.nonEmpty)
 
-  private def contentDisposition(kind: String, filename: String): String = {
-    val ascii = filename.map(c => if c < 0x20 || c > 0x7e || c == '"' || c == '\\' then '_' else c)
-    val utf8 = URLEncoder.encode(filename, StandardCharsets.UTF_8).replace("+", "%20")
-    s"""$kind; filename="$ascii"; filename*=UTF-8''$utf8"""
-  }
-
   /** 添付ファイルの中身を返す（権限の確認は呼び出し側で行う）。公開リンク経由の配信でも使う。 */
   def serve(a: Attachment, cacheControl: String = "private, max-age=3600"): IO[Response[IO]] =
     blobs.flatTraverse(_.get(a.s3Key)).flatMap {
@@ -206,7 +198,7 @@ final class AttachmentRoutes(protected val store: Store,
             Header.Raw(CIString("Content-Length"), meta.size.toString),
             Header.Raw(
               CIString("Content-Disposition"),
-              contentDisposition(if inline then "inline" else "attachment", a.filename)
+              sbirds.http.HttpParts.contentDisposition(a.filename, inline)
             ),
             Header.Raw(CIString("X-Content-Type-Options"), "nosniff"),
             Header.Raw(CIString("Cache-Control"), cacheControl)

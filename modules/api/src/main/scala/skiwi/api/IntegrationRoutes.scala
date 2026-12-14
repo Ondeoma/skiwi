@@ -8,7 +8,7 @@ import org.http4s.*
 import org.http4s.circe.CirceEntityCodec.*
 import org.http4s.client.Client
 import org.http4s.headers.{Accept, Authorization}
-import sbirds.auth.Crypto
+import sbirds.auth.{Crypto, OAuthToken, TtlCache}
 import sbirds.auth.SecretBox
 import skiwi.db.{IntegrationStore, Secrets}
 
@@ -52,11 +52,11 @@ final case class IntegrationSettings(url: String,
 
 object IntegrationRoutes {
 
-  /** (サービス, ユーザー, キー) → (期限のミリ秒, 項目。None は「見つからない・見られない」) */
-  type Cache = Ref[IO, Map[(String, UUID, String), (Long, Option[Json])]]
+  /** (サービス, ユーザー, キー) → 項目（None は「見つからない・見られない」）. 60 秒覚える */
+  type Cache = TtlCache[(String, UUID, String), Option[Json]]
   val MaxKeys = 100
-  val CacheMillis = 60000L
-  val MaxCache = 20000
+
+  def newCache: IO[Cache] = TtlCache.create(60.seconds, max = 20000)
 
   /** プロジェクトキー: 英大文字で始まる英大文字・数字・_（UTF-8 などを誤ってタスクIDと見なさないよう、対象を絞る） */
   val ProjectKey = "^[A-Z][A-Z0-9_]{0,19}$".r
@@ -128,7 +128,7 @@ final class IntegrationRoutes(services: List[LinkedService],
                   Some(s.user.id)
                 )
                 n <- if reset then st.deleteAllTokens(svc.name) else IO.pure(0)
-                _ <- cache.update(_.filterNot(_._1._1 == svc.name))
+                _ <- cache.forgetWhere(_._1 == svc.name)
                 _ <- audit.log(
                   s,
                   s"integration.${svc.name}.settings",
@@ -339,27 +339,28 @@ final class IntegrationRoutes(services: List[LinkedService],
       )
 
   private def dropCache(svc: LinkedService, uid: UUID) =
-    cache.update(_.filterNot(e => e._1._1 == svc.name && e._1._2 == uid))
+    cache.forgetWhere(k => k._1 == svc.name && k._2 == uid)
 
   private def warn(svc: LinkedService, what: String)(e: Any) =
     sbirds.observe.Log.report(ErrorCode.IntegrationRequestFailed, s"${svc.name} $what: $e")
 
-  /** 認可コードをアクセストークンに替える */
+  /** 認可コードをアクセストークンに替える（失敗の理由はログにだけ出す） */
   private def exchange(svc: LinkedService, s: IntegrationSettings, code: String, verifier: String): IO[Option[String]] =
-    http.run(oauthPost(
-      s,
-      "/oauth/token",
+    OAuthToken.send(
+      http,
+      endpoint(s, "/oauth/token"),
       UrlForm(
         "grant_type" -> "authorization_code",
         "code" -> code,
         "redirect_uri" -> redirectUri(svc),
         "code_verifier" -> verifier
-      )
-    )).use { r =>
-      if r.status.isSuccess then r.as[Json].map(_.hcursor.get[String]("access_token").toOption.filter(_.nonEmpty))
-      else
-        r.bodyText.compile.string.flatMap(b => warn(svc, "token exchange")(s"${r.status.code} ${b.take(200)}")).as(None)
-    }.timeout(10.seconds).handleErrorWith(e => warn(svc, "token exchange")(e).as(None))
+      ),
+      Some(OAuthToken.basic(s.clientId, s.clientSecret.getOrElse(""))),
+      10.seconds
+    ).flatMap {
+      case Right(t) => IO.pure(Some(t.access))
+      case Left(e) => warn(svc, "token exchange")(e).as(None)
+    }
 
   private enum Lookup {
     case Found(
@@ -418,28 +419,21 @@ final class IntegrationRoutes(services: List[LinkedService],
                     cfg: IntegrationSettings,
                     tok: String,
                     keys: List[String]): IO[Response[IO]] =
-    IO.realTime.map(_.toMillis).flatMap { now =>
-      cache.get.flatMap { m =>
-        val hits = keys.flatMap(k => m.get((svc.name, uid, k)).filter(_._1 > now).map(k -> _._2)).toMap
-        val misses = keys.filterNot(hits.contains)
-        def reply(found: Map[String, Option[Json]]) =
-          Ok(LookupDto(connected = true, keys.flatMap(k => found.get(k).flatten)))
-        if misses.isEmpty then reply(hits)
-        else
-          lookup(svc, cfg, tok, misses).flatMap {
-            case Lookup.Revoked => st.deleteToken(svc.name, uid) *> dropCache(svc, uid) *>
-                Ok(LookupDto(connected = false, Nil))
-            case Lookup.Failed => err(ErrorCode.IntegrationFetchFailed, s"${svc.name} から取得できませんでした")
-            case Lookup.Found(got) =>
-              val gotMap = got.toMap
-              val fresh = misses.map(k => k -> gotMap.get(k)).toMap
-              val exp = now + CacheMillis
-              cache.update { c =>
-                val live = if c.size + fresh.size > MaxCache then c.filter(_._2._1 > now) else c
-                (if live.size + fresh.size > MaxCache then Map.empty else live) ++
-                  fresh.map((k, v) => (svc.name, uid, k) -> (exp, v))
-              } *> reply(hits ++ fresh)
-          }
-      }
+    cache.lookup(keys.map(k => (svc.name, uid, k))).flatMap { m =>
+      val hits = m.map((k, v) => k._3 -> v)
+      val misses = keys.filterNot(hits.contains)
+      def reply(found: Map[String, Option[Json]]) =
+        Ok(LookupDto(connected = true, keys.flatMap(k => found.get(k).flatten)))
+      if misses.isEmpty then reply(hits)
+      else
+        lookup(svc, cfg, tok, misses).flatMap {
+          case Lookup.Revoked => st.deleteToken(svc.name, uid) *> dropCache(svc, uid) *>
+              Ok(LookupDto(connected = false, Nil))
+          case Lookup.Failed => err(ErrorCode.IntegrationFetchFailed, s"${svc.name} から取得できませんでした")
+          case Lookup.Found(got) =>
+            val gotMap = got.toMap
+            val fresh = misses.map(k => k -> gotMap.get(k)).toMap
+            cache.putAll(fresh.map((k, v) => (svc.name, uid, k) -> v)) *> reply(hits ++ fresh)
+        }
     }
 }

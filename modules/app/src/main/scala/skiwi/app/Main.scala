@@ -81,7 +81,7 @@ final case class AppConfig(
 object AppConfig {
   val DefaultTrashRetentionDays = 30
   val DefaultAttachmentQuotaGb = 20L
-  val DefaultTimezone = "Asia/Tokyo"
+  val DefaultTimezone = sbirds.http.TimeZones.Default
   val DefaultDrawioUrl = "https://embed.diagrams.net"
 }
 
@@ -219,8 +219,7 @@ object Main extends IOApp.Simple {
         formR = new FormRoutes(store, dbSt, sess, audit, cfg.publicUrl, counter, Some(hooks), Some(autos))
         unfurlCache <- Resource.eval(Ref.of[IO, Map[String, (Long, UnfurlDto)]](Map.empty))
         unfurlR = new UnfurlRoutes(sess, unfurlHttp, unfurlCache, counter)
-        integCache <-
-          Resource.eval(Ref.of[IO, Map[(String, java.util.UUID, String), (Long, Option[io.circe.Json])]](Map.empty))
+        integCache <- Resource.eval(IntegrationRoutes.newCache)
         integSt = new IntegrationStore(xa)
         integR = new IntegrationRoutes(
           LinkedService.all,

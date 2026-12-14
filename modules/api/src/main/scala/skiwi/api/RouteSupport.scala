@@ -6,7 +6,6 @@ import io.circe.{Decoder, Json}
 import org.http4s.*
 import org.http4s.circe.CirceEntityCodec.*
 import skiwi.core.*
-import sbirds.http.Errors
 import sbirds.shared.AppError
 import sbirds.db.SharedCounter
 
@@ -33,8 +32,7 @@ def firstImageSrc(j: Json): Option[String] =
 def safeReturnTo(raw: Option[String]): Option[String] = raw.map(_.trim).filter(_.nonEmpty) match {
   case None => Some("/")
   case Some(p) =>
-    Option.when(p.startsWith("/") && !p.startsWith("//") && !p.contains('\\') && !p.exists(_ < ' ') &&
-      p.length <= 2000 && Uri.fromString(p).isRight)(p)
+    Option.when(sbirds.shared.SafePath.isLocal(p) && p.length <= 2000 && Uri.fromString(p).isRight)(p)
 }
 
 /** 名前（前後の空白を除いて1〜max文字）。正しくなければ None */
@@ -87,16 +85,10 @@ trait RouteSupport extends sbirds.http.RouteHelpers {
 
   protected def bodyInvalid: sbirds.shared.ErrorCode = ErrorCode.RequestBodyInvalid
 
-  /** エラーの応答（コード付きでログに出る）. detail を省くとコードの既定の文言. */
-  protected def err(code: ErrorCode, detail: String | Null = null): IO[Response[IO]] =
-    Errors.respond(AppError(code, Option(detail)))
-
-  protected def fail(e: AppError): IO[Response[IO]] = Errors.respond(e)
-
   /** ログインしていなければ 401。操作したユーザーを、トレース（スパンの属性）とこの中のログに載せる。 */
   protected def authed(req: Request[IO])(f: AuthSession => IO[Response[IO]]): IO[Response[IO]] =
     sessions.fromRequest(req).flatMap(_.fold(err(ErrorCode.NotLoggedIn))(s =>
-      sbirds.observe.Telemetry.withUser(s.user.id.toString, s.user.name)(f(s))
+      withUser(s.user.id, s.user.name)(f(s))
     ))
 
   /**

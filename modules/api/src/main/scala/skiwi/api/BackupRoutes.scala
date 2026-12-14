@@ -11,7 +11,6 @@ import skiwi.core.*
 import skiwi.db.{BackupConfig, BackupRow, BackupStore}
 import sbirds.storage.BlobStore
 
-import java.net.URLEncoder
 import java.util.UUID
 
 final class BackupRoutes(backups: BackupStore,
@@ -82,7 +81,7 @@ final class BackupRoutes(backups: BackupStore,
                   Header.Raw(CIString("Content-Length"), meta.size.toString),
                   Header.Raw(
                     CIString("Content-Disposition"),
-                    s"attachment; filename=\"backup.zip\"; filename*=UTF-8''${URLEncoder.encode(b.s3Key.get.split('/').last, "UTF-8")}"
+                    sbirds.http.HttpParts.contentDisposition(b.s3Key.get.split('/').last, ascii = Some("backup.zip"))
                   ),
                   Header.Raw(CIString("Cache-Control"), "no-store")
                 ))

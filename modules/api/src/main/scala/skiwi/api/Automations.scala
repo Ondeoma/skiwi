@@ -42,7 +42,7 @@ final class Automations(rules: AutomationStore,
                         ops: OpsStore,
                         dbs: DatabaseStore,
                         hooks: WebhookStore,
-                        tz: String = "Asia/Tokyo",
+                        tz: String = sbirds.http.TimeZones.Default,
                         /** 管理者とみなすグループ（通知先がページを閲覧できるかの判定に使う） */
                         adminGroups: Set[String] = Set.empty) {
 

@@ -95,15 +95,8 @@ object AvatarRoutes {
     )
 
   /** 先頭のバイトが、名乗った種類の画像のものか */
-  private[api] def looksLike(contentType: String, d: Array[Byte]): Boolean = {
-    def at(i: Int, bs: Int*) = d.length >= i + bs.length && bs.indices.forall(k => (d(i + k) & 0xff) == bs(k))
-    contentType match {
-      case "image/png" => at(0, 0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a)
-      case "image/jpeg" => at(0, 0xff, 0xd8, 0xff)
-      case "image/webp" => at(0, 'R', 'I', 'F', 'F') && at(8, 'W', 'E', 'B', 'P')
-      case _ => false
-    }
-  }
+  private[api] def looksLike(contentType: String, d: Array[Byte]): Boolean =
+    Types.contains(contentType) && sbirds.shared.ImageType.detect(d).contains(contentType)
 
   private def httpUrl(u: String): Boolean =
     (u.startsWith("https://") || u.startsWith("http://")) && u.length <= 2000 && !u.exists(c => c < ' ' || c == 0x7f)

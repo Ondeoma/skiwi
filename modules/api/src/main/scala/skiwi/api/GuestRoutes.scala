@@ -6,10 +6,8 @@ import cats.effect.*
 import cats.syntax.all.*
 import cats.effect.syntax.all.*
 import io.circe.Json
-import io.circe.syntax.*
 import org.http4s.*
 import org.http4s.circe.CirceEntityCodec.*
-import org.http4s.headers.`Content-Type`
 import org.typelevel.ci.CIString
 import skiwi.core.*
 import skiwi.db.{AttachmentStore, DocStore, PageShare, ShareStore, SharedPage, Store}
@@ -339,10 +337,7 @@ final class GuestRoutes(store: Store,
   }
 
   private def text(body: String, mt: MediaType): IO[Response[IO]] =
-    IO.pure(Response[IO](Status.Ok).withEntity(body)(using EntityEncoder.stringEncoder).withContentType(`Content-Type`(
-      mt,
-      Charset.`UTF-8`
-    )))
+    IO.pure(sbirds.http.HttpParts.text(Status.Ok, body, mt))
 
   /**
    * sitemap.xml は公開リンクごとに公開範囲をたどるので、10分覚えておく（ログインなしで呼べるため）。
