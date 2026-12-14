@@ -214,8 +214,6 @@ final class OAuthProviderRoutes(st: IntegrationStore,
       "skiwi",
       cookieSecure,
       codeTtlSeconds = CodeTtlSeconds,
-      revokeNoStore = true,
-      formValue = v => Some(v).filter(_.nonEmpty),
       unreadableForm = "要求の形が正しくありません"
     )
     val codes = st

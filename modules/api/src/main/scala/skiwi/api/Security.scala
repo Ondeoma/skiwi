@@ -21,7 +21,7 @@ object Security {
    */
   def csrf(publicUrl: String, cookieName: String, devLogin: Boolean = false)(routes: HttpRoutes[IO]): HttpRoutes[IO] =
     Csrf.routes(
-      Csrf.Policy(publicUrl, devLocalhost = devLogin).copy(hostFallback = true, safeMethods = Csrf.SafeWithOptions),
+      Csrf.Policy(publicUrl, devLocalhost = devLogin).copy(hostFallback = true),
       Csrf.cookieAuth(cookieName),
       ErrorCode.CrossSiteRequest
     )(routes)
@@ -51,7 +51,6 @@ object Security {
     SecurityHeaders.app(SecurityHeaders.Policy(
       hsts = SecurityHeaders.hsts(publicUrl.startsWith("https://")),
       frameOptions = Some("SAMEORIGIN"),
-      csp = None,
-      keepExisting = true
+      csp = None
     ))(app)
 }

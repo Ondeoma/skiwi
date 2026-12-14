@@ -46,9 +46,7 @@ final class AuthRoutes(oidc: Option[OidcClient],
     // ログインを始めたブラウザだけが callback を完了できるよう、state を Cookie にも入れる（ログイン CSRF 対策）
     val cookie = OidcLoginFlow.StateCookie(
       "skiwi_login_state",
-      sessions.cookieSecure,
-      clear = OidcLoginFlow.Clear.Always,
-      checkWithoutCode = true
+      sessions.cookieSecure
     )
     override val idpErrorParam = true
 

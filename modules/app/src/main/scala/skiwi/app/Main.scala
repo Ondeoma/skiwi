@@ -118,7 +118,7 @@ object Main extends IOApp.Simple {
         store = new Store(xa)
         // 本文のメンション・ToDo の担当は、そのページを閲覧できる人だけを記録する
         docs = new DocStore(xa, (pid, us) => store.userRoles(pid, us, cfg.api.adminGroups).map(_.keySet))
-        pushSt = new PushStore(xa)
+        pushSt = new PushStore(xa, Some(box))
         push <- Resource.eval(PushService.create(pushSt, http, cfg.publicUrl, "skiwi"))
         // 画面内の通知を作ったら、同じ内容をプッシュ通知でも送る
         ops = new OpsStore(xa, new NoticePush(push).send)

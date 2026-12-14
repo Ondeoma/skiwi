@@ -87,7 +87,7 @@ class OidcFlowSpec extends DbSuite {
           _ <- challenge.set(q("code_challenge"))
 
           stateCk = login.cookies.find(_.name == "skiwi_login_state").get
-          _ = assertEquals(stateCk.content, q("state"))
+          _ = assertEquals(stateCk.content, Crypto.hex(Crypto.sha256(q("state")))) // Cookie には state のハッシュを入れる
           // 2z) IdP の error・error_description の文言は応答に出さない（固定の文言だけ）
           idpErr <- app.run(Request[IO](
             Method.GET,
