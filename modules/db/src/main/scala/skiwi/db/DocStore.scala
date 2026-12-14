@@ -15,12 +15,26 @@ import scala.concurrent.duration.*
 /** 接続時に送る文書の構成要素。状態断片（スナップショット）とupdateログ。どちらもYjsのupdateとして適用できる。 */
 final case class DocParts(snapshots: List[(UUID, Array[Byte])], updates: List[(Long, Array[Byte])])
 
-/** 圧縮の結果。newMentions: 本文に新しく書かれたメンション（通知の対象） */
+/**
+ * 圧縮の結果。newMentions: 本文に新しく書かれたメンション（通知の対象）。
+ * changed: 本文（JSON か平文）が、前の圧縮済みの本文から変わったか（更新の知らせはこれが真のときだけ積む）。
+ */
 final case class CompactionResult(removedUpdates: Int,
                                   removedSnapshots: Int,
                                   versioned: Boolean,
                                   snapshotId: UUID,
-                                  newMentions: Set[UUID] = Set.empty)
+                                  newMentions: Set[UUID] = Set.empty,
+                                  changed: Boolean = true)
+
+object DocStore {
+
+  /** 空の文書か（文字がなく、ブロックが中身のない段落だけ）。エディタが開いたときに作る空の本文を「変化」とみなさないため。 */
+  def isBlank(content: Json, plainText: String): Boolean =
+    plainText.isBlank && content.hcursor.downField("content").focus.flatMap(_.asArray).forall(_.forall(b =>
+      b.hcursor.get[String]("type").contains("paragraph") &&
+        b.hcursor.downField("content").focus.flatMap(_.asArray).forall(_.isEmpty)
+    ))
+}
 
 /**
  * 同時編集ドキュメント(Yjs)の永続化。updateログ＋圧縮スナップショット。
@@ -110,6 +124,15 @@ final class DocStore(xa: Transactor[IO], viewers: (UUID, Set[UUID]) => IO[Set[UU
     for {
       // 同じページの圧縮をノードをまたいで直列化する
       _ <- lockPageC(pageId)
+      // 前の圧縮済みの本文と比べる（jsonb の比較なので、キーの順や空白の違いは変化とみなさない）
+      prev <- sql"""select content = $contentJson::jsonb and plain_text = $plainText from page_snapshot
+                    where page_id = $pageId and kind = 'compact' order by created_at desc limit 1""".query[
+        Boolean
+      ].option
+      changed = prev match {
+        case Some(same) => !same
+        case None => !DocStore.isBlank(content, plainText) // 初めての圧縮: 空の文書なら変化なし
+      }
       ds <-
         sql"delete from page_snapshot where page_id = $pageId and kind in ('compact', 'part') and id = any($snaps)".update.run
       _ <- sql"update page_snapshot set kind = 'part' where page_id = $pageId and kind = 'compact'".update.run
@@ -130,7 +153,7 @@ final class DocStore(xa: Transactor[IO], viewers: (UUID, Set[UUID]) => IO[Set[UU
       }
       _ <- if due then insertVersionC(pageId, ydoc, contentJson, plainText, by, authorsArr, None).void
       else ().pure[ConnectionIO]
-    } yield CompactionResult(n, ds, due, id, added.toSet)
+    } yield CompactionResult(n, ds, due, id, added.toSet, changed)
   }
 
   /**

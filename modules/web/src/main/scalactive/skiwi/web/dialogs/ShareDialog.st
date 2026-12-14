@@ -32,6 +32,8 @@ case class State(loading: RV[Boolean] = RV(true),
                  inherit: RV[Boolean] = RV(true),
                  defaultRole: RV[String] = RV(""),
                  entries: RV[List[Entry]] = RV(Nil),
+                 // 新しく共有した相手にメールで知らせるか（画面の中の通知は、外しても届く）
+                 notifyByMail: RV[Boolean] = RV(true),
                  query: RV[String] = RV(""),
                  found: RV[List[DirectoryEntry]] = RV(Nil),
                  search: DebouncedFn[() => Unit] = useDebounce[() => Unit](250)(_()),
@@ -134,8 +136,8 @@ def save(s: State, p: Props): Unit = {
   s.error := ""
   val es = s.entries.v.map(_.toAcl)
   val f =
-    if (p.kind == "page") DialogsApi.setPageAcl(idOf(p), s.inherit.v, es)
-    else DialogsApi.setWorkspaceAcl(idOf(p), Dlg.nonBlank(s.defaultRole.v), es)
+    if (p.kind == "page") DialogsApi.setPageAcl(idOf(p), s.inherit.v, es, s.notifyByMail.v)
+    else DialogsApi.setWorkspaceAcl(idOf(p), Dlg.nonBlank(s.defaultRole.v), es, s.notifyByMail.v)
   f.onComplete { r =>
     s.saving := false
     r match {
@@ -236,7 +238,10 @@ def pubInherited(s: State): Option[InheritedShare] = s.pub.v.flatMap(_.inherited
           </tr>
           <tr v-if="s.entries.v.isEmpty"><td class="muted" colspan="4">個別の共有設定はありません</td></tr>
         </table>
-        <p class="note">新しく共有した相手には、メールで通知します。</p>
+        <label class="row note" data-testid="share-notify">
+          <input v-model="s.notifyByMail" type="checkbox">
+          新しく共有した相手にメールで知らせる（外しても、画面の中の通知には出ます）
+        </label>
 
         <section v-if='props.kind == "page"' class="audience" data-testid="audience">
           <button class="aud-head" @click="toggleAudience(s, props)">{{ if (s.audienceOpen.v) "▾" else "▸" }} 👀 このページを閲覧・編集できる人{{ audienceHead(s) }}</button>

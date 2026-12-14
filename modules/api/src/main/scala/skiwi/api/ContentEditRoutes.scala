@@ -122,7 +122,8 @@ final class ContentEditRoutes(protected val store: Store,
               _ <- docs.saveServerEdit(page.id, update, doc(blocks), MarkdownParse.plainText(blocks), s.user.id, before)
               _ <- sbirds.observe.Metrics.count("skiwi.pages.updated", "via" -> "api")
               _ <- (
-                ops.enqueuePageEdited(page.id, Set(s.user.id), 300, 1800),
+                // 本文が変わらない編集（同じ内容での置き換えなど）では知らせない
+                IO.whenA(blocks != old)(ops.enqueuePageEdited(page.id, Set(s.user.id), 300, 1800).void),
                 audit.log(
                   s,
                   "page.edit",

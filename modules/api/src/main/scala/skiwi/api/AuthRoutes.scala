@@ -90,7 +90,7 @@ final class AuthRoutes(oidc: Option[OidcClient],
                 err(ErrorCode.UserDisabled)
             case true =>
               for {
-                _ <- if scimManagesGroups then IO.unit else store.syncGroups(user.id, id.groups)
+                _ <- if scimManagesGroups then IO.unit else store.syncGroups(user.id, id.groups).void
                 cookie <- sessions.issue(user, Some(res.sessionClaims))
                 _ <- audit.user(user, "session", "auth.login")
                 _ <- sbirds.observe.Metrics.count("skiwi.logins")
@@ -133,7 +133,8 @@ final class AuthRoutes(oidc: Option[OidcClient],
               for {
                 cur <- store.userWithGroups(user.id).map(_.fold(Nil)(_._2.map(_.externalId)))
                 others = cur.filterNot(sessions.adminGroups.contains)
-                _ <- store.syncGroups(user.id, if admin then others ++ sessions.adminGroups.toList.sorted else others)
+                _ <-
+                  store.syncGroups(user.id, if admin then others ++ sessions.adminGroups.toList.sorted else others).void
                 cookie <- sessions.issue(user)
                 _ <- audit.user(user, "session", "auth.login", Json.obj("via" -> "dev-login".asJson))
                 _ <- sbirds.observe.Metrics.count("skiwi.logins")

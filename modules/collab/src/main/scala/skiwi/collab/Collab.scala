@@ -401,7 +401,9 @@ final class Collab(
               _ <- c.delivered.update(d => (d -- known).add(Item.Snap(res.snapshotId)))
               _ <- room.sinceSnapshot.update(n => math.max(0, n - res.removedUpdates))
               _ <- if res.versioned then room.versionAuthors.update(_ -- authors) else IO.unit
-              _ <- notifyEdited(room.pageId, editors)
+              // 本文が変わったときだけ知らせる（開いたときの正規化・入れて消した編集などでは知らせない）。
+              // 変わらなかったときは編集した人を戻す（このクライアントにまだ届いていない編集が、次の圧縮で本文に出るため）
+              _ <- if res.changed then notifyEdited(room.pageId, editors) else room.recentEditors.update(_ ++ editors)
               _ <- if res.newMentions.isEmpty then IO.unit
               else
                 onMentions(room.pageId, res.newMentions, if editors.isEmpty then Set(c.userId) else editors)

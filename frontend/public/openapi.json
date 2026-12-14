@@ -1754,6 +1754,10 @@
           "items": {
            "$ref": "#/components/schemas/AclEntry"
           }
+         },
+         "notifyByMail": {
+          "type": "boolean",
+          "description": "新しく共有した相手にメールで知らせるか（省けば知らせる。画面の中の通知は常に積む）"
          }
         }
        }
@@ -2760,7 +2764,7 @@
       }
      }
     ],
-    "description": "enabled: 管理者が設定済み（サーバーに ENCRYPTION_KEY があるときだけ）。connected: 自分が連携済み。projectKeys は skea だけ。連携（許可）はブラウザで GET /api/integrations/{service}/connect から行う。",
+    "description": "enabled: 管理者が設定済み。connected: 自分が連携済み。projectKeys は skea だけ。連携（許可）はブラウザで GET /api/integrations/{service}/connect から行う。",
     "responses": {
      "200": {
       "description": "成功",

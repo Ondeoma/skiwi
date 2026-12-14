@@ -110,8 +110,13 @@ final case class AclEntryDto(principalType: PrincipalType,
                              principalId: UUID,
                              role: Role,
                              expiresAt: Option[Instant] = None) derives Encoder.AsObject, Decoder
-final case class AclDto(inherit: Boolean, entries: List[AclEntryDto]) derives Encoder.AsObject, Decoder
-final case class WorkspaceAclDto(defaultRole: Option[Role], entries: List[AclEntryDto]) derives Decoder
+// notifyByMail: 新しく共有した相手にメールで知らせるか（省けば知らせる. 画面の中の通知は、選ばなくても積む）
+final case class AclDto(inherit: Boolean, entries: List[AclEntryDto], notifyByMail: Option[Boolean] = None)
+  derives Encoder.AsObject, Decoder
+final case class WorkspaceAclDto(defaultRole: Option[Role],
+                                 entries: List[AclEntryDto],
+                                 notifyByMail: Option[Boolean] = None)
+  derives Decoder
 
 // ---------------------------------------------------------------- 権限の表示・名簿・ウォッチ・版
 

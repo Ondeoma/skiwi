@@ -363,6 +363,39 @@ class TokenAuditScimSpec extends DbSuite {
     }
   }
 
+  test("sharing with notifyByMail=false skips the mail but keeps the in-app notification (pages and workspaces)") {
+    run {
+      for {
+        owner <- login("共有 元")
+        to <- login("共有 先", email = Some("to@example.com"))
+        (ws, page) <- newPage(owner)
+        user =
+          Json.obj("principalType" -> "user".asJson, "principalId" -> to.id.toString.asJson, "role" -> "view".asJson)
+        (st, _) <- call(
+          as(owner),
+          Method.PUT,
+          s"/api/pages/$page/acl",
+          Some(Json.obj("inherit" -> true.asJson, "entries" -> Json.arr(user), "notifyByMail" -> false.asJson))
+        )
+        _ = assertEquals(st, Status.NoContent)
+        (st, _) <- call(
+          as(owner),
+          Method.PUT,
+          s"/api/workspaces/$ws/acl",
+          Some(Json.obj("entries" -> Json.arr(user), "notifyByMail" -> false.asJson))
+        )
+        _ = assertEquals(st, Status.NoContent)
+        mails <- sql"select count(*) from mail_outbox where user_id = ${to.id} and kind = 'shared'"
+          .query[Int].unique.transact(env.xa)
+        notes <- sql"select kind from notification where user_id = ${to.id} order by kind"
+          .query[String].to[List].transact(env.xa)
+      } yield {
+        assertEquals(mails, 0)
+        assertEquals(notes, List("shared", "shared_workspace"))
+      }
+    }
+  }
+
   test("watch: creator auto-watches; edits enqueue one merged mail per watcher, excluding editors") {
     run {
       for {

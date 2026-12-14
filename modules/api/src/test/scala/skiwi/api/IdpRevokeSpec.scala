@@ -191,4 +191,44 @@ class IdpRevokeSpec extends DbSuite {
       } yield ()
     }
   }
+
+  test("updated: 知っている人の名前・メールアドレス・グループを合わせ、所属が変わったら確かめ直す（知らない sub は作らない）") {
+    import skiwi.core.{Principal, PrincipalType}
+    val parent = s"親-${UUID.randomUUID()}"
+    val child = s"子-${UUID.randomUUID()}"
+    def claims(groups: Option[List[String]]) =
+      Json.obj("name" -> "新しい名前".asJson, "email" -> "new@example.com".asJson).deepMerge(
+        groups.fold(Json.obj())(gs => Json.obj("groups" -> gs.asJson))
+      )
+    def groups(id: UUID) = env.store.userWithGroups(id).map(_.toList.flatMap(_._2))
+    run {
+      for {
+        w <- login("所属の変更")
+        _ <- env.store.syncGroups(w.id, List(child))
+        before <- env.changed.get
+        // 子グループを親の下に付けた: sruru は親グループも含めて知らせる
+        _ <- env.events.updated(w.sub, claims(Some(List(child, parent))))
+        gid <- groups(w.id).map(_.find(_.name == parent).map(_.id))
+        to <- env.ops.expandToUsers(gid.toList.map(Principal(PrincipalType.Group, _)))
+        after <- env.changed.get
+        names <- env.store.userNames(List(w.id))
+        // 同じ所属なら確かめ直さない. groups のない知らせでは所属を変えない
+        _ <- env.events.updated(w.sub, claims(Some(List(parent, child))))
+        _ <- env.events.updated(w.sub, claims(None))
+        again <- env.changed.get
+        gs <- groups(w.id).map(_.map(_.name).toSet)
+        // 知らない sub は作らない
+        _ <- env.events.updated(s"unknown-${UUID.randomUUID()}", claims(Some(List(parent))))
+        to2 <- env.ops.expandToUsers(gid.toList.map(Principal(PrincipalType.Group, _)))
+      } yield {
+        assert(gid.isDefined)
+        assertEquals(to, Set(w.id), "親グループに共有したときの宛先に入る")
+        assertEquals(after, before + 1)
+        assertEquals(names.get(w.id), Some("新しい名前"))
+        assertEquals(again, after)
+        assertEquals(gs, Set(parent, child))
+        assertEquals(to2, Set(w.id))
+      }
+    }
+  }
 }

@@ -194,7 +194,12 @@ object Main extends IOApp.Simple {
         )
         // IdP（sruru）で使えなくなった利用者を止める（知らせの受け口と、1 日 1 回の照らし合わせ. OIDC を使うときだけ）
         directory = new IdpDirectory(http, cfg.oidc)
-        idpEvents = new IdpUserEvents(store, collab.accessChanged)
+        idpEvents = new IdpUserEvents(
+          store,
+          collab.accessChanged,
+          cfg.oidc.fold("groups")(_.groupsClaim),
+          cfg.api.scimManagesGroups
+        )
         api = new ApiRoutes(
           store,
           docs,

@@ -87,7 +87,7 @@ op("post", "/api/pages/bulk", "ページ", "まとめて操作する（移動・
 op("get", "/api/pages/{id}/watch", "ページ", "ウォッチの状態", [ID], resp=S(watching=BOOL, edits=BOOL, comments=BOOL, subtree=BOOL))
 op("put", "/api/pages/{id}/watch", "ページ", "ウォッチの設定", [ID], body=S(watching=BOOL, edits=BOOL, comments=BOOL, subtree=BOOL))
 op("get", "/api/pages/{id}/acl", "権限", "ページの共有設定（編集者のみ）", [ID], resp=S(inherit=BOOL, entries=arr(ref("AclEntry"))))
-op("put", "/api/pages/{id}/acl", "権限", "ページの共有設定を置き換える", [ID], body=S(inherit=BOOL, entries=arr(ref("AclEntry"))), status="204")
+op("put", "/api/pages/{id}/acl", "権限", "ページの共有設定を置き換える", [ID], body=S(inherit=BOOL, entries=arr(ref("AclEntry")), notifyByMail={**BOOL, "description": "新しく共有した相手にメールで知らせるか（省けば知らせる。画面の中の通知は常に積む）"}), status="204")
 op("get", "/api/pages/{id}/lock", "権限", "ページの保護の状態", [ID], resp=S(locked=BOOL, reason={**STR, "nullable": True}, canEdit=BOOL, canChange=BOOL))
 op("put", "/api/pages/{id}/lock", "権限", "ページを保護する（保護した人・所有者・指定した人だけが編集できる）", [ID], body=S(reason=STR, editors=arr(UUID)))
 op("delete", "/api/pages/{id}/lock", "権限", "保護を解除する", [ID], status="204")

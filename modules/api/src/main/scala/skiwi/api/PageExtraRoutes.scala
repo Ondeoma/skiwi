@@ -153,8 +153,8 @@ final class PageExtraRoutes(protected val store: Store,
                 docs.isEmpty(id).flatMap {
                   case false => err(ErrorCode.PageNotEmpty)
                   case true =>
-                    docs.saveCompaction(id, y, b.content, b.text, Set.empty, Set.empty, s.user.id, Set(s.user.id)) *>
-                      ops.enqueuePageEdited(id, Set(s.user.id), 300, 1800) *>
+                    docs.saveCompaction(id, y, b.content, b.text, Set.empty, Set.empty, s.user.id, Set(s.user.id))
+                      .flatMap(r => IO.whenA(r.changed)(ops.enqueuePageEdited(id, Set(s.user.id), 300, 1800).void)) *>
                       sbirds.observe.Metrics.count("skiwi.pages.updated", "via" -> "import") *>
                       audit.log(s, "page.import", "page", id, Json.obj("title" -> p.title.asJson)) *> NoContent()
                 }

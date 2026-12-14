@@ -133,7 +133,14 @@ final class ApiRoutes(protected val store: Store,
                   id,
                   Json.obj("defaultRole" -> b.defaultRole.map(_.asString).asJson, "entries" -> aclJson(safe))
                 ) *>
-                  notifyShared(s, None, Some(ws.name), granted(before, safe), Some(id)) *>
+                  notifyShared(
+                    s,
+                    None,
+                    Some(ws.name),
+                    granted(before, safe),
+                    Some(id),
+                    b.notifyByMail.getOrElse(true)
+                  ) *>
                   accessChanged *> NoContent()
             }
           } yield resp
@@ -350,7 +357,7 @@ final class ApiRoutes(protected val store: Store,
                   id,
                   Json.obj("inherit" -> b.inherit.asJson, "entries" -> aclJson(safe))
                 ) *>
-                  notifyShared(s, Some(id), None, granted(before, safe)) *>
+                  notifyShared(s, Some(id), None, granted(before, safe), mail = b.notifyByMail.getOrElse(true)) *>
                   accessChanged *> NoContent()
           } yield resp
         }
@@ -516,19 +523,21 @@ final class ApiRoutes(protected val store: Store,
     after.collect { case e if old.get(e.principal).forall(_ < e.role) => e.principal -> e.role }
   }
 
-  /** 共有通知をメールアウトボックスに積む（本人は除く）。 */
+  /** 共有通知を画面の中の通知と（mail なら）メールアウトボックスに積む（本人は除く）。 */
   private def notifyShared(s: AuthSession,
                            pageId: Option[UUID],
                            wsName: Option[String],
                            grants: List[(Principal, Role)],
-                           wsId: Option[UUID] = None): IO[Unit] =
+                           wsId: Option[UUID] = None,
+                           mail: Boolean = true): IO[Unit] =
     grants.groupMap(_._2)(_._1).toList.traverse_ {
       (role, ps) =>
         ops.expandToUsers(ps).flatMap { users =>
           val to = users - s.user.id
           pageId match {
-            case Some(pid) => ops.enqueueShared(pid, to, s.user.name, role.asString).void
-            case None => ops.enqueueSharedWorkspace(to, s.user.name, role.asString, wsName.getOrElse(""), wsId).void
+            case Some(pid) => ops.enqueueShared(pid, to, s.user.name, role.asString, mail).void
+            case None =>
+              ops.enqueueSharedWorkspace(to, s.user.name, role.asString, wsName.getOrElse(""), wsId, mail).void
           }
         }
     }.handleErrorWith(e => sbirds.observe.Log.report(ErrorCode.NotifyEnqueueFailed, s"share: $e", e))

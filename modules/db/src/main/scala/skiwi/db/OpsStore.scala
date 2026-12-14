@@ -491,8 +491,8 @@ final class OpsStore(xa: Transactor[IO], onNotified: List[Notified] => IO[Unit] 
       }
   }.flatMap(fired)
 
-  /** 共有通知を積む（ユーザーごとに即時送信）。 */
-  def enqueueShared(pageId: UUID, userIds: Set[UUID], byName: String, role: String): IO[Int] =
+  /** 共有通知を積む（ユーザーごとに即時送信）。mail=false なら画面の中の通知だけ。 */
+  def enqueueShared(pageId: UUID, userIds: Set[UUID], byName: String, role: String, mail: Boolean = true): IO[Int] =
     if userIds.isEmpty then IO.pure(0)
     else
       tx {
@@ -500,9 +500,10 @@ final class OpsStore(xa: Transactor[IO], onNotified: List[Notified] => IO[Unit] 
         (fr"""with ins as (insert into notification (user_id, kind, page_id, actors, detail)
             select u, 'shared', $pageId, array[$byName::text], jsonb_build_object('role', $role::text)
             from unnest($ids::uuid[]) u returning *)""" ++ notifiedSelect).query[Notified].to[List] <*
-          sql"""insert into mail_outbox (user_id, kind, page_id, detail)
+          (if !mail then 0.pure[ConnectionIO]
+           else sql"""insert into mail_outbox (user_id, kind, page_id, detail)
             select u, 'shared', $pageId, jsonb_build_object('by', $byName::text, 'role', $role::text)
-            from unnest($ids::uuid[]) u""".update.run
+            from unnest($ids::uuid[]) u""".update.run)
       }.flatMap(fired)
 
   /**
@@ -552,12 +553,13 @@ final class OpsStore(xa: Transactor[IO], onNotified: List[Notified] => IO[Unit] 
   def watchers(pageId: UUID): IO[Set[UUID]] =
     tx((ancestorsCte(pageId) ++ effectiveWatchers("comments")).query[UUID].to[List].map(_.toSet))
 
-  /** ワークスペース共有の通知。 */
+  /** ワークスペース共有の通知。mail=false なら画面の中の通知だけ。 */
   def enqueueSharedWorkspace(userIds: Set[UUID],
                              byName: String,
                              role: String,
                              workspaceName: String,
-                             workspaceId: Option[UUID] = None): IO[Int] =
+                             workspaceId: Option[UUID] = None,
+                             mail: Boolean = true): IO[Int] =
     if userIds.isEmpty then IO.pure(0)
     else
       tx {
@@ -565,9 +567,11 @@ final class OpsStore(xa: Transactor[IO], onNotified: List[Notified] => IO[Unit] 
         (fr"""with ins as (insert into notification (user_id, kind, workspace_id, actors, detail)
             select u, 'shared_workspace', $workspaceId, array[$byName::text], jsonb_build_object('role', $role::text, 'workspace', $workspaceName::text)
             from unnest($ids::uuid[]) u returning *)""" ++ notifiedSelect).query[Notified].to[List] <*
-          sql"""insert into mail_outbox (user_id, kind, detail)
+          (if !mail then 0.pure[ConnectionIO]
+           else
+             sql"""insert into mail_outbox (user_id, kind, detail)
             select u, 'shared', jsonb_build_object('by', $byName::text, 'role', $role::text, 'workspace', $workspaceName::text)
-            from unnest($ids::uuid[]) u""".update.run
+            from unnest($ids::uuid[]) u""".update.run)
       }.flatMap(fired)
 
   /**

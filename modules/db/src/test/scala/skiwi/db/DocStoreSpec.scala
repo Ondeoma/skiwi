@@ -158,4 +158,38 @@ class DocStoreSpec extends DbSuite {
       }
     }
   }
+
+  test("compaction reports whether the content changed (edit notices are enqueued only then)") {
+    def para(t: String) = Json.obj(
+      "type" -> Json.fromString("doc"),
+      "content" -> Json.arr(Json.obj(
+        "type" -> Json.fromString("paragraph"),
+        "content" -> Json.arr(Json.obj("type" -> Json.fromString("text"), "text" -> Json.fromString(t)))
+      ))
+    )
+    val empty =
+      Json.obj(
+        "type" -> Json.fromString("doc"),
+        "content" -> Json.arr(Json.obj("type" -> Json.fromString("paragraph")))
+      )
+    run {
+      for {
+        (docs, page, user) <- setup
+        // 開いただけの空の文書（初めての圧縮）は変化なし
+        r0 <- docs.saveCompaction(page, b(1), empty, "", Set.empty, Set.empty, user)
+        r1 <- docs.saveCompaction(page, b(2), para("あ"), "あ", Set.empty, Set.empty, user)
+        // 同じ本文（Yjs の状態は違ってもよい）は変化なし
+        r2 <- docs.saveCompaction(page, b(3), para("あ"), "あ", Set.empty, Set.empty, user)
+        r3 <- docs.saveCompaction(page, b(4), para("い"), "い", Set.empty, Set.empty, user)
+        // API で本文を差し替えた後は、その本文と比べる
+        _ <- docs.saveServerEdit(page, b(5), para("う"), "う", user, None)
+        r4 <- docs.saveCompaction(page, b(6), para("う"), "う", Set.empty, Set.empty, user)
+      } yield {
+        assertEquals(List(r0, r1, r2, r3, r4).map(_.changed), List(false, true, false, true, false))
+        assert(DocStore.isBlank(empty, ""))
+        assert(!DocStore.isBlank(para("あ"), "あ"))
+        assert(!DocStore.isBlank(Json.obj("content" -> Json.arr(Json.obj("type" -> Json.fromString("image")))), ""))
+      }
+    }
+  }
 }

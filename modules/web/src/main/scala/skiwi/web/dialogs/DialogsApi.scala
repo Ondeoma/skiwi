@@ -203,15 +203,22 @@ object DialogsApi {
 
   def pageAcl(id: String): Future[PageAcl] = get[PageAcl](s"/api/pages/${Api.seg(id)}/acl")
 
-  def setPageAcl(id: String, inherit: Boolean, entries: List[AclEntry]): Future[Unit] =
-    put0(s"/api/pages/${Api.seg(id)}/acl", Json.obj("inherit" -> inherit.asJson, "entries" -> strip(entries)))
+  /** notifyByMail: 新しく共有した相手にメールで知らせるか */
+  def setPageAcl(id: String, inherit: Boolean, entries: List[AclEntry], notifyByMail: Boolean): Future[Unit] =
+    put0(
+      s"/api/pages/${Api.seg(id)}/acl",
+      Json.obj("inherit" -> inherit.asJson, "entries" -> strip(entries), "notifyByMail" -> notifyByMail.asJson)
+    )
 
   def workspaceAcl(id: String): Future[WorkspaceAcl] = get[WorkspaceAcl](s"/api/workspaces/${Api.seg(id)}/acl")
 
-  def setWorkspaceAcl(id: String, defaultRole: Option[String], entries: List[AclEntry]): Future[Unit] =
+  def setWorkspaceAcl(id: String,
+                      defaultRole: Option[String],
+                      entries: List[AclEntry],
+                      notifyByMail: Boolean): Future[Unit] =
     put0(
       s"/api/workspaces/${Api.seg(id)}/acl",
-      Json.obj("defaultRole" -> defaultRole.asJson, "entries" -> strip(entries))
+      Json.obj("defaultRole" -> defaultRole.asJson, "entries" -> strip(entries), "notifyByMail" -> notifyByMail.asJson)
     )
 
   def audience(pageId: String): Future[List[AudienceEntry]] =

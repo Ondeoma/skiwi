@@ -41,10 +41,14 @@ trait UserStore extends TxStore {
           on conflict (sub) do nothing""".update.run
   ).void
 
-  /** ログイン時にIdPのgroupsクレームでメンバーシップを置き換える（SCIM導入後はSCIMを正とする）。 */
-  def syncGroups(userId: UUID, groupNames: List[String]): IO[Unit] = tx {
+  /**
+   * ログイン時・IdP からの利用者の変更の知らせで、IdPのgroupsクレームでメンバーシップを置き換える（SCIM導入後はSCIMを正とする）。
+   * 所属が変わったかを返す（変わったときは、呼び出し側で同時編集の権限を確かめ直す）。
+   */
+  def syncGroups(userId: UUID, groupNames: List[String]): IO[Boolean] = tx {
     val names = groupNames.distinct.toArray
     for {
+      before <- sql"select group_id from group_member where user_id = $userId".query[UUID].to[List]
       ids <- sql"""insert into user_group (external_id, name) select g, g from unnest($names::text[]) g
                    on conflict (external_id) do update set name = excluded.name
                    returning id""".query[UUID].to[List]
@@ -52,8 +56,24 @@ trait UserStore extends TxStore {
       gids = ids.toArray
       _ <- sql"""insert into group_member (group_id, user_id) select g, $userId from unnest($gids::uuid[]) g
                  on conflict do nothing""".update.run
-    } yield ()
+    } yield before.toSet != ids.toSet
   }
+
+  /**
+   * IdP からの利用者の変更の知らせ: すでにいる利用者の名前・メールアドレス・アイコンの URL を IdP の値に合わせる（新しくは作らない）。
+   * email・picture が None なら今の値のまま。いれば利用者の ID を返す（知らない sub・エージェント専用アカウントは None）。
+   */
+  def updateFromIdp(sub: String,
+                    email: Option[String],
+                    name: Option[String],
+                    picture: Option[String]): IO[Option[UUID]] =
+    if AgentAccounts.isAgent(sub) then IO.pure(None)
+    else
+      tx(
+        sql"""update app_user set email = coalesce($email, email), name = coalesce($name, name),
+                avatar_url = coalesce($picture, avatar_url)
+              where sub = $sub returning id""".query[UUID].option
+      )
 
   /** 有効なユーザーとそのグループ（メール送信時の権限確認用）。 */
   def userWithGroups(userId: UUID): IO[Option[(User, List[Group])]] = tx {
