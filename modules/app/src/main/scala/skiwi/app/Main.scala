@@ -269,7 +269,9 @@ object Main extends IOApp.Simple {
           autos.loop,
           backupSvc.loop,
           hooks.purgeLoop(lock.exclusive("webhook-purge", 50.minutes)),
-          collab.busLoop
+          collab.busLoop,
+          // 保存した連携のトークンが、連携を始めた利用者のものかを確かめる（別のアカウントで許可されたものを消す）
+          integR.accountCheck(lock)
         ) ++ Option.when(blobs.isDefined)(indexer.loop) :+
           UserReconciler.optional(oidc, http, lock, idpEvents)(store.oidcSubs)
         _ <- loops.traverse_(_.background)

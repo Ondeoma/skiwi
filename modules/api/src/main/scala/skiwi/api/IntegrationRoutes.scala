@@ -1,5 +1,7 @@
 package skiwi.api
 
+import sbirds.links.{LinkAccountCheck, LinkClient}
+import sbirds.shared.{LibErrorCode, LinkResult}
 import cats.effect.*
 import cats.syntax.all.*
 import io.circe.{Decoder, Encoder, Json}
@@ -179,7 +181,8 @@ final class IntegrationRoutes(services: List[LinkedService],
                     "state" -> state,
                     "code_challenge" -> Crypto.pkceChallenge(verifier),
                     "code_challenge_method" -> "S256"
-                  )).renderString)
+                    // 連携を始めた利用者の IdP の sub（相手に別の人でログインしていれば許可させない）
+                  ) ++ Option(s.user.sub).filter(_.nonEmpty).map("login_hint" -> _)).renderString)
             }
         }
       }
@@ -207,7 +210,15 @@ final class IntegrationRoutes(services: List[LinkedService],
                   case Some((b, cfg)) =>
                     exchange(svc, cfg, code, verifier).flatMap {
                       case None => back(to, "error")
-                      case Some(tok) =>
+                      // 相手で許可した人が、連携を始めた人と違う（相手に別のアカウントでログインしていた）. 古い版の相手は sub を返さない
+                      case Some((tok, sub)) if LinkClient.mismatched(Option(s.user.sub).filter(_.nonEmpty), sub) =>
+                        revokeAt(svc, cfg, tok) *>
+                          sbirds.observe.Log.report(
+                            LibErrorCode.LinkAccountMismatch,
+                            s"provider=${svc.name} user=${s.user.id}"
+                          ) *>
+                          back(to, LinkResult.AccountMismatch)
+                      case Some((tok, _)) =>
                         st.saveToken(svc.name, s.user.id, b.encrypt(tok, tokenCtx(svc, s.user.id))) *>
                           dropCache(svc, s.user.id) *>
                           audit.log(
@@ -233,12 +244,7 @@ final class IntegrationRoutes(services: List[LinkedService],
         (token(svc, b, s.user.id), active(svc)).flatMapN {
           (tok, cfg) =>
             // 相手側の失効は失敗しても続ける（相手の API キーの画面からも失効できる）
-            val revoke = (tok, cfg).mapN { case (t, (_, c)) =>
-              http.run(oauthPost(c, "/oauth/revoke", UrlForm("token" -> t))).use(r =>
-                IO.whenA(!r.status.isSuccess)(warn(svc, "revoke")(r.status.code))
-              )
-                .timeout(10.seconds).handleErrorWith(warn(svc, "revoke"))
-            }.getOrElse(IO.unit)
+            val revoke = (tok, cfg).mapN { case (t, (_, c)) => revokeAt(svc, c, t) }.getOrElse(IO.unit)
             revoke *> st.deleteToken(svc.name, s.user.id).flatMap { had =>
               dropCache(svc, s.user.id) *>
                 IO.whenA(had)(audit.log(s, s"integration.${svc.name}.disconnect", "integration", svc.name)) *>
@@ -344,8 +350,45 @@ final class IntegrationRoutes(services: List[LinkedService],
   private def warn(svc: LinkedService, what: String)(e: Any) =
     sbirds.observe.Log.report(ErrorCode.IntegrationRequestFailed, s"${svc.name} $what: $e")
 
-  /** 認可コードをアクセストークンに替える（失敗の理由はログにだけ出す） */
-  private def exchange(svc: LinkedService, s: IntegrationSettings, code: String, verifier: String): IO[Option[String]] =
+  /** 相手のトークンを失効させる（失敗はログにだけ出す） */
+  private def revokeAt(svc: LinkedService, c: IntegrationSettings, token: String): IO[Unit] =
+    http.run(oauthPost(c, "/oauth/revoke", UrlForm("token" -> token))).use(r =>
+      IO.whenA(!r.status.isSuccess)(warn(svc, "revoke")(r.status.code))
+    ).timeout(10.seconds).handleErrorWith(warn(svc, "revoke"))
+
+  /**
+   * 保存したトークンが、連携を始めた利用者のものかを確かめ、違うものを失効させて消す
+   * （別のアカウントで許可されたトークンの片付け. 起動の後と 1 日 1 回. 1 ノードだけ）. 接続先が設定されていなければ何もしない.
+   */
+  def accountCheck(lock: sbirds.db.JobLock): IO[Nothing] =
+    LinkAccountCheck.schedule(Some(lock))(services.traverse(svc =>
+      active(svc).flatMap {
+        case None => IO.pure(0)
+        case Some((b, c)) =>
+          st.tokens(svc.name).flatMap(ts =>
+            LinkAccountCheck.verifyAll[(UUID, String)](
+              ts,
+              (uid, enc) => IO.pure(b.decrypt(enc, tokenCtx(svc, uid))),
+              (uid, _) => st.subOf(uid),
+              t =>
+                LinkClient.owner(
+                  http,
+                  endpoint(c, "/oauth/whoami"),
+                  Authorization(BasicCredentials(c.clientId, c.clientSecret.getOrElse(""))),
+                  t
+                ),
+              (item, t) => revokeAt(svc, c, t) *> st.deleteTokenIf(svc.name, item._1, item._2),
+              (uid, _) => s"provider=${svc.name} user=$uid"
+            )
+          )
+      }
+    ).map(_.sum))
+
+  /** 認可コードをアクセストークンに替える（(トークン, 持ち主の IdP の sub). 失敗の理由はログにだけ出す） */
+  private def exchange(svc: LinkedService,
+                       s: IntegrationSettings,
+                       code: String,
+                       verifier: String): IO[Option[(String, Option[String])]] =
     OAuthToken.send(
       http,
       endpoint(s, "/oauth/token"),
@@ -358,7 +401,7 @@ final class IntegrationRoutes(services: List[LinkedService],
       Some(OAuthToken.basic(s.clientId, s.clientSecret.getOrElse(""))),
       10.seconds
     ).flatMap {
-      case Right(t) => IO.pure(Some(t.access))
+      case Right(t) => IO.pure(Some(t.access -> t.sub))
       case Left(e) => warn(svc, "token exchange")(e).as(None)
     }
 

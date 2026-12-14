@@ -46,6 +46,21 @@ final class IntegrationStore(xa: Transactor[IO]) extends sbirds.oauth.OAuthCodeS
   def deleteToken(service: String, userId: UUID): IO[Boolean] =
     tx(sql"delete from integration_connection where service = $service and user_id = $userId".update.run).map(_ > 0)
 
+  /** その接続先の、保存しているトークン（利用者, 暗号化した値）の一覧（持ち主の確認で使う） */
+  def tokens(service: String): IO[List[(UUID, String)]] = tx(
+    sql"select user_id, token_enc from integration_connection where service = $service order by user_id"
+      .query[(UUID, String)].to[List]
+  )
+
+  /** 値が tokenEnc のままなら消す（確かめている間に連携し直したトークンは消さない） */
+  def deleteTokenIf(service: String, userId: UUID, tokenEnc: String): IO[Unit] = tx(
+    sql"delete from integration_connection where service = $service and user_id = $userId and token_enc = $tokenEnc"
+      .update.run.void
+  )
+
+  /** 利用者の IdP の sub（連携を始めた利用者と、相手のトークンの持ち主を照らす） */
+  def subOf(userId: UUID): IO[Option[String]] = tx(sbirds.db.AccountSql().subOf(userId))
+
   /** 全員の接続を消す（接続先を変えたとき） */
   def deleteAllTokens(service: String): IO[Int] =
     tx(sql"delete from integration_connection where service = $service".update.run)

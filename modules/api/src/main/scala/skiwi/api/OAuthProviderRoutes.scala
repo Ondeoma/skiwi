@@ -237,6 +237,12 @@ final class OAuthProviderRoutes(st: IntegrationStore,
 
     def userId(s: AuthSession): UUID = s.user.id
 
+    // 許可の画面に出す名前と、連携元の login_hint と照らす IdP の sub
+    def account(uid: UUID): IO[Option[OAuthProvider.Account]] = st.account(uid)
+
+    def tokenOwner(req: Request[IO], c: OAuthClient, token: String): IO[Option[UUID]] =
+      st.issuedOwner(Crypto.sha256(token), c.id)
+
     // 一括参照だけのクライアントは read だけ
     override def scopes(c: OAuthClient, requested: Option[String]): Option[List[String]] =
       OAuthProvider.requestedScopes(if full(c) then c.scopes else List("read"), requested)
@@ -271,6 +277,7 @@ final class OAuthProviderRoutes(st: IntegrationStore,
            |h1{font-size:1.15rem;margin:0 0 .8rem}p{line-height:1.7;margin:.4rem 0}.muted{color:#6b7280;font-size:.85rem}.logo{font-weight:800;margin-bottom:.6rem}
            |.actions{display:flex;gap:.6rem;justify-content:flex-end;margin-top:1.2rem}button{font:inherit;border-radius:8px;padding:.5rem 1.1rem;cursor:pointer;
            |border:1px solid #d1d5db;background:transparent;color:inherit}button.primary{background:#2563eb;border-color:#2563eb;color:#fff}
+           |a.button{display:inline-block;text-decoration:none;border-radius:8px;padding:.5rem 1.1rem;background:#2563eb;color:#fff}
            |ul{padding-left:1.2rem;margin:.4rem 0}</style></head><body><div class="card"><div class="logo">skiwi</div>$body</div></body></html>""".stripMargin
       IO.pure(OAuthProvider.htmlResponse(html, status).putHeaders("Referrer-Policy" -> "same-origin"))
     }

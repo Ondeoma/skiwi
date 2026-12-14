@@ -117,7 +117,12 @@ final class Integration(val name: String) {
   /** 連携の結果（コールバックで戻り先に付く ?{サービス名}=connected|denied|error）を取り出し、URL から消す */
   def takeResult(): Option[String] = {
     val u = new dom.URL(dom.window.location.href)
-    Option(u.searchParams.get(name)).filter(Set("connected", "denied", "error")).map { v =>
+    Option(u.searchParams.get(name)).filter(Set(
+      "connected",
+      "denied",
+      "error",
+      sbirds.shared.LinkResult.AccountMismatch
+    )).map { v =>
       u.searchParams.delete(name)
       dom.window.history.replaceState(dom.window.history.state, "", u.pathname + u.search + u.hash)
       v

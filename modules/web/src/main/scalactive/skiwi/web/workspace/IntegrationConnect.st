@@ -26,6 +26,7 @@ val texts: Map[String, Texts] = Map(
 def message(name: String, r: String): (String, String) = r match {
   case "connected" => ("ok", s"${AppNames.nameOf(name)} と連携しました。${texts(name).shows}。")
   case "denied" => ("ng", s"${AppNames.nameOf(name)} との連携を取りやめました。")
+  case sbirds.shared.LinkResult.AccountMismatch => ("ng", sbirds.shared.LinkResult.accountMismatchMessage(AppNames.nameOf(name)) + "。")
   case _ => ("ng", s"${AppNames.nameOf(name)} と連携できませんでした。時間をおいてやり直すか、管理者に確認してください。")
 }
 
