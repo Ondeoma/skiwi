@@ -67,8 +67,8 @@ object Config {
       // loopback・リンクローカル（クラウドのメタデータ）は断る. 断られる宛先（同じマシンなど）は OUTBOUND_ALLOW_HOSTS（ホスト名・IP・CIDR）で許す
       webhookNet <- outboundPolicy(enabled("WEBHOOK_ALLOW_PRIVATE"))
       unfurlNet <- outboundPolicy(enabled("UNFURL_ALLOW_PRIVATE"))
-      // 待ち受けるアドレス（BIND_HOST. 前の名前の HTTP_BIND も読む）. 開発用のログインは誰でも管理者になれるので、既定ではこの機械の中からだけ受ける
-      bind <- bindHost(devLogin, "HTTP_BIND")
+      // 待ち受けるアドレス（BIND_HOST）. 開発用のログインは誰でも管理者になれるので、既定ではこの機械の中からだけ受ける
+      bind <- bindHost(devLogin)
     } yield {
       val base = pub.stripSuffix("/")
       // 秘密値: 短いもの・テンプレートのまま（change-me）のものは起動時にエラーにする
@@ -132,8 +132,8 @@ object Config {
         },
         cluster = cluster,
         trashRetentionDays = int("TRASH_RETENTION_DAYS").filter(_ > 0).getOrElse(AppConfig.DefaultTrashRetentionDays),
-        // TIMEZONE（兄弟のサービスと同じ名前）。TASK_TIMEZONE は前の名前（どちらでもよい）
-        taskTimezone = opt("TIMEZONE").orElse(opt("TASK_TIMEZONE")).getOrElse(AppConfig.DefaultTimezone),
+        // TIMEZONE（兄弟のサービスと同じ名前）
+        taskTimezone = opt("TIMEZONE").getOrElse(AppConfig.DefaultTimezone),
         webhookAllowHttp = enabled("WEBHOOK_ALLOW_HTTP"),
         webhookNet = webhookNet,
         unfurlNet = unfurlNet,

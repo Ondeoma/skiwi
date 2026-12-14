@@ -102,7 +102,7 @@ java -cp 'dist/lib/*' skiwi.app.Main
 | `SMTP_HOST` / `SMTP_PORT` / `SMTP_TLS` / `SMTP_USER` / `SMTP_PASSWORD` / `MAIL_FROM` | メール（未設定ならメールは送らない）。`SMTP_TLS` は `starttls`（既定。587）・`ssl`（465）・`none`（25） |
 | `MAX_UPLOAD_MB` | 添付の上限（既定 100） |
 | `ATTACHMENT_QUOTA_GB` | ワークスペースごとの添付ファイルの合計の上限（既定 20。ゴミ箱の分も数える。0 で上限なし） |
-| `TIMEZONE` | ToDo の期限などの「今日」（既定 Asia/Tokyo。前の名前 `TASK_TIMEZONE` も使える） |
+| `TIMEZONE` | ToDo の期限などの「今日」（既定 Asia/Tokyo） |
 | `SCIM_TOKEN` | SCIM（24文字以上）。設定すると `/scim/v2` が有効になり、グループの所属は SCIM を正とする（ログイン時の groups クレームでは上書きしない） |
 | `PUBLIC_SHARING` | `false` でゲスト向けの公開リンクを使わせない |
 | `RATE_LIMIT_AUTH` / `RATE_LIMIT_PUBLIC` | IP ごとの1分あたりの回数の上限。ログインと OAuth の認可の画面（`/auth/…`・`/oauth/authorize`、既定 20）と、OAuth のトークンの発行・失効（`/oauth/token`・`/oauth/revoke`）・公開リンクの API（`/api/public/…`。添付は数えない）（既定 120）。0 で制限しない。ノードごとに数える。超えたら 429（`SKIWI-1005`）と `Retry-After`。ログインした人・API トークンの API は数えない。フォームの回答・受信の Webhook は、フォーム・Webhook ごとの上限（1分あたり 30・60）が別にある |
@@ -120,7 +120,7 @@ java -cp 'dist/lib/*' skiwi.app.Main
 | `OAUTH_CLIENT_ID` / `OAUTH_CLIENT_SECRET` / `OAUTH_CLIENT_REDIRECT_URI` / `OAUTH_CLIENT_NAME` | skea → skiwi の連携のクライアントの初期登録（管理画面でも登録できる。まだ登録されていないときだけ使う） |
 | `OAUTH_CLIENTS` | 読み書きの API トークンを発行してよい外部のサービス（skakapo など）。`[{"id":"skakapo","secret":"…（16文字以上）","redirectUri":"https://…/api/connections/callback","name":"skakapo","scopes":["read","write"]}]`（scopes は省くと read だけ） |
 | `NODE_ID` / `NODE_URL` / `CLUSTER_SECRET` | 3ノード構成（下の「3ノード構成」） |
-| `HTTP_PORT` / `BIND_HOST`（前の名前の `HTTP_BIND` も読む） | 待ち受けるポート（既定 8080）とアドレス（既定 0.0.0.0。`DEV_LOGIN` のときは 127.0.0.1） |
+| `HTTP_PORT` / `BIND_HOST` | 待ち受けるポート（既定 8080）とアドレス（既定 0.0.0.0。`DEV_LOGIN` のときは 127.0.0.1） |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` / `OTEL_EXPORTER_OTLP_HEADERS` | ログ・メトリクス・トレースの送り先（skorimako の URL と `Authorization=Bearer sko_…`（ingest のキー））。未設定なら送らない。そのほか OpenTelemetry の標準の `OTEL_*` が使える |
 | `LOG_FORMAT` / `LOG_LEVEL` | 標準出力のログの形（`text`（既定）・`json`）と水準（既定 `INFO`）。ログにはトレースの ID と操作したユーザーが付く |
 | `SKORIMAKO_RUM_TOKEN` / `SKORIMAKO_RUM_URL` / `SKORIMAKO_RUM_SAMPLE_RATE` | 画面のブラウザの観測（skorimako の RUM）。トークンは skorimako の管理の画面で登録したアプリのもの。URL を省略すると `SKORIMAKO_URL` |
@@ -178,7 +178,7 @@ Markdown風の入力（`# `、`- `、`1. `、`[] `、`> `、```` ``` ````）に�
 列を減らすと、消える列の中身は残る最後の列の末尾へ移る。スマートフォンの幅では縦に積む。帯の「⠿ 段組み」をドラッグするとブロックごと移動。
 **ToDo の担当者・期限**: ToDo リストの項目に @名前（または「/」→「担当者」）を書くとその人の担当、「/」→「期限」で期限の印（クリックで日付を変更）。
 担当になった人はサイドバーの「✅ ToDo」で、すべてのワークスペースの自分のToDoを「期限切れ／今日・明日／これから／期限なし」に分けて見られる。
-期限が今日・明日・過ぎた未完了のToDoは、担当者に1回だけ通知（画面内・メール）する（1時間ごとに確認。「今日」の基準は `TIMEZONE`（前の名前 `TASK_TIMEZONE` も使える）、既定 Asia/Tokyo）。
+期限が今日・明日・過ぎた未完了のToDoは、担当者に1回だけ通知（画面内・メール）する（1時間ごとに確認。「今日」の基準は `TIMEZONE`、既定 Asia/Tokyo）。
 **同期ブロック**: 「/」→「同期ブロックを作成」で、ほかのページに埋め込める範囲を作る。枠の「埋め込み用リンクをコピー」で得たリンクを別のページに貼り付けるか、
 「/」→「同期ブロックを埋め込む」でページを選ぶと、読み取り専用で埋め込まれる（ページ全体も埋め込める）。元を直すと埋め込み先にも反映される（保存後、最長30秒ほどで表示が更新）。
 埋め込みの中の埋め込みは1段まで。元のページを閲覧できない人には中身を表示しない。

@@ -151,19 +151,18 @@ final class Store(xa: Transactor[IO]) extends TxStore(xa) {
   def createSession(tokenHash: Array[Byte],
                     userId: UUID,
                     expiresAt: Instant,
-                    idToken: Option[String] = None): IO[Unit] = tx(
-    sql"insert into session (token_hash, user_id, expires_at, id_token) values ($tokenHash, $userId, $expiresAt, $idToken)".update.run.void
+                    claims: Option[String] = None): IO[Unit] = tx(
+    sql"insert into session (token_hash, user_id, expires_at, sso_claims) values ($tokenHash, $userId, $expiresAt, $claims)".update.run.void
   )
 
-  /** セッションの id_token（OIDC でログインしたとき）. */
-  def sessionIdToken(tokenHash: Array[Byte]): IO[Option[String]] =
-    tx(sql"select id_token from session where token_hash = $tokenHash".query[Option[String]].option.map(_.flatten))
+  /** セッションに持った、アプリの一覧・アカウントの確かめに要る項目（OIDC でログインしたとき. AppNames.fromStored で読む）. */
+  def sessionClaims(tokenHash: Array[Byte]): IO[Option[String]] =
+    tx(sql"select coalesce(sso_claims, id_token) from session where token_hash = $tokenHash".query[Option[
+      String
+    ]].option.map(_.flatten))
 
-  /** セッションを消し、IdP からログアウトするための id_token を返す. */
-  def deleteSession(tokenHash: Array[Byte]): IO[Option[String]] =
-    tx(sql"delete from session where token_hash = $tokenHash returning id_token".query[Option[String]].option.map(
-      _.flatten
-    ))
+  def deleteSession(tokenHash: Array[Byte]): IO[Unit] =
+    tx(sql"delete from session where token_hash = $tokenHash".update.run.void)
 
   def findSession(tokenHash: Array[Byte], now: Instant): IO[Option[(User, List[Group])]] = tx {
     sql"""select u.id, u.sub, u.email, u.name

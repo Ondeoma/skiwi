@@ -82,7 +82,7 @@ final class AuthRoutes(oidc: Option[OidcClient],
     def loggedIn(req: Request[IO], res: LoginResult, back: String): IO[Response[IO]] = res match {
       // エージェント専用アカウントの sub ではログインさせない（IdP がその形の sub を返しても）
       case LoginResult(id, _) if AgentAccounts.isAgent(id.sub) => rejected(req, "agent account sub")
-      case LoginResult(id, idToken) =>
+      case res @ LoginResult(id, _) =>
         store.upsertUser(id.sub, id.email, id.name, id.picture).flatMap { user =>
           store.isActive(user.id).flatMap {
             case false =>
@@ -91,7 +91,7 @@ final class AuthRoutes(oidc: Option[OidcClient],
             case true =>
               for {
                 _ <- if scimManagesGroups then IO.unit else store.syncGroups(user.id, id.groups)
-                cookie <- sessions.issue(user, Some(idToken))
+                cookie <- sessions.issue(user, Some(res.sessionClaims))
                 _ <- audit.user(user, "session", "auth.login")
                 _ <- sbirds.observe.Metrics.count("skiwi.logins")
                 res <- AuthRoutes.this.redirect(back, Some(cookie))
@@ -107,12 +107,11 @@ final class AuthRoutes(oidc: Option[OidcClient],
   private def postAuthLogout(req: Request[IO]): IO[Response[IO]] =
     sessions.fromRequest(req).attempt.flatMap { who =>
       who.toOption.flatten.traverse_(s => audit.log(s, "auth.logout", "user", s.user.id)) *>
-        sessions.revoke(req).flatMap {
-          (idToken, c) =>
-            (if publicUrl.isEmpty then IO.pure("/")
-             else OidcLoginFlow.logoutRedirect(oidc, idToken, s"${publicUrl.stripSuffix("/")}/")).map { to =>
-              Response[IO](Status.Ok).withEntity(Json.obj("redirect" -> to.asJson)).addCookie(c)
-            }
+        sessions.revoke(req).flatMap { c =>
+          (if publicUrl.isEmpty then IO.pure("/")
+           else OidcLoginFlow.logoutRedirect(oidc, s"${publicUrl.stripSuffix("/")}/")).map { to =>
+            Response[IO](Status.Ok).withEntity(Json.obj("redirect" -> to.asJson)).addCookie(c)
+          }
         }
     }
 

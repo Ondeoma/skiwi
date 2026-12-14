@@ -46,8 +46,8 @@ class SecuritySpec extends CatsEffectSuite {
     } yield {
       assertEquals(same.status, Status.Ok)
       assertEquals(cross.status, Status.Forbidden)
-      assertEquals(proxy.status, Status.Ok) // 別の名前で開かれる構成（Host と同じオリジン）
-      assertEquals(proxyHttp.status, Status.Forbidden) // スキームが自分（https）と違うものは通さない
+      assertEquals(proxy.status, Status.Forbidden) // PUBLIC_URL と違う名前（Host と同じでも）は通さない
+      assertEquals(proxyHttp.status, Status.Forbidden) // 開発用のログインでなければ localhost も通さない
       assertEquals(site.status, Status.Forbidden)
       assertEquals(none.status, Status.Forbidden) // Cookie 付きで出どころのヘッダーが 1 つも無いものは断る
       assertEquals(token.status, Status.Ok) // API トークンは対象外

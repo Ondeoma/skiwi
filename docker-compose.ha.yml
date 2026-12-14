@@ -23,7 +23,7 @@ x-app: &app
     # IdP なしで試せるよう開発用のログインを使う（本番では OIDC_* を設定し DEV_LOGIN は付けない）
     DEV_LOGIN: "true"
     # DEV_LOGIN のときの既定は 127.0.0.1 なので、HAProxy から受けるためにすべてのアドレスで待ち受ける
-    HTTP_BIND: 0.0.0.0
+    BIND_HOST: 0.0.0.0
     PUBLIC_URL: http://localhost:8090
     ADMIN_GROUPS: skiwi-admins
     CLUSTER_SECRET: ha-test-cluster-secret-0123456789

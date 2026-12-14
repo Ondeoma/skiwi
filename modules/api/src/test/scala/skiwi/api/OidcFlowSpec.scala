@@ -55,7 +55,8 @@ class OidcFlowSpec extends DbSuite {
                     "sub" -> s"sub-${java.util.UUID.randomUUID()}".asJson,
                     "name" -> "鈴木 花子".asJson,
                     "email" -> "hanako@example.com".asJson,
-                    "groups" -> List("skiwi-admins", "営業部").asJson
+                    "groups" -> List("skiwi-admins", "営業部").asJson,
+                    "sbirds_apps" -> Json.obj("stui" -> "チャット".asJson)
                   )
                   val e = Base64.getUrlEncoder.withoutPadding()
                   // HS256（クライアントシークレットで署名. OIDC Core 10.1）
@@ -127,6 +128,15 @@ class OidcFlowSpec extends DbSuite {
           _ = assertEquals(j.hcursor.get[Boolean]("isAdmin"), Right(true))
           _ = assertEquals(j.hcursor.get[List[String]]("groups").map(_.toSet), Right(Set("skiwi-admins", "営業部")))
 
+          // セッションに持つのは要る項目だけ（ID トークン・メールアドレスは持たない）. アプリの一覧はそこから読む
+          stored <- store.sessionClaims(Crypto.sha256(setCookie.content))
+          _ = assert(stored.exists(_.startsWith("{")), stored.toString)
+          _ = assertEquals(
+            stored.flatMap(io.circe.parser.parse(_).toOption).flatMap(_.asObject).map(_.keys.toSet),
+            Some(Set("iss", "aud", "sub", "sbirds_apps"))
+          )
+          _ = assertEquals(j.hcursor.downField("appNames").get[String]("stui"), Right("チャット"))
+
           // 4) stateは1回限り。再利用は拒否
           replay <- app.run(Request[IO](
             Method.GET,
@@ -134,16 +144,27 @@ class OidcFlowSpec extends DbSuite {
           ).addCookie("skiwi_login_state", stateCk.content))
           _ = assertEquals(replay.status, Status.BadRequest)
 
-          // 5) ログアウト後は401. IdP にもログアウトを頼む（id_token_hint と戻り先を付けた end_session_endpoint を返す）
+          // 5) ログアウト後は401. IdP にもログアウトを頼む（id_token_hint は付けず、client_id と戻り先を付けた end_session_endpoint を返す）
           lo <- app.run(Request[IO](Method.POST, uri"/auth/logout").addCookie("skiwi_session", setCookie.content))
           _ = assertEquals(lo.status, Status.Ok)
           loJson <- lo.as[Json]
           idp = Uri.unsafeFromString(loJson.hcursor.get[String]("redirect").toOption.get)
           _ = assertEquals(idp.copy(query = Query.empty).renderString, "https://idp.test/logout")
           _ = assertEquals(idp.query.params.get("post_logout_redirect_uri"), Some("https://skiwi.test/"))
-          _ = assert(idp.query.params.get("id_token_hint").exists(_.nonEmpty))
+          _ = assertEquals(idp.query.params.get("client_id"), Some("skiwi-client"))
+          _ = assert(!idp.query.params.contains("id_token_hint"))
           after <- app.run(Request[IO](Method.GET, uri"/api/me").addCookie("skiwi_session", setCookie.content))
           _ = assertEquals(after.status, Status.Unauthorized)
+
+          // 6) 前の版が持った ID トークンそのもののセッションでも、アプリの一覧が読める
+          user <- store.upsertUser(s"old-${java.util.UUID.randomUUID()}", None, "前の版")
+          old = Crypto.randomToken()
+          e = Base64.getUrlEncoder.withoutPadding()
+          oldJwt = e.encodeToString("{}".getBytes) + "." +
+            e.encodeToString("""{"sbirds_apps":{"stui":"チャット"}}""".getBytes(StandardCharsets.UTF_8)) + ".c2ln"
+          _ <- store.createSession(Crypto.sha256(old), user.id, java.time.Instant.now().plusSeconds(60), Some(oldJwt))
+          oldMe <- app.run(Request[IO](Method.GET, uri"/api/me").addCookie("skiwi_session", old)).flatMap(_.as[Json])
+          _ = assertEquals(oldMe.hcursor.downField("appNames").get[String]("stui"), Right("チャット"))
         } yield ()
       }
     }

@@ -72,7 +72,7 @@ final case class AppConfig(
   oauthClients: List[skiwi.api.OAuthClient] = Nil,
   /** DEV_LOGIN: 開発用のログイン（名前だけでログインできる。OIDC を設定しないときだけ） */
   devLogin: Boolean = false,
-  /** 待ち受けるアドレス（BIND_HOST・HTTP_BIND. 既定は 0.0.0.0、DEV_LOGIN のときは 127.0.0.1. sbirds.http.Env.bindHost） */
+  /** 待ち受けるアドレス（BIND_HOST. 既定は 0.0.0.0、DEV_LOGIN のときは 127.0.0.1. sbirds.http.Env.bindHost） */
   httpBind: Host = sbirds.http.Env.AnyHost,
   /** 同時編集の上限（COLLAB_…. 接続の数・送信待ち・受信の頻度） */
   collab: CollabConfig = CollabConfig(),

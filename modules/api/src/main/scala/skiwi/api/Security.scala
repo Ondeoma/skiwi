@@ -14,14 +14,14 @@ object Security {
    * SameSite=Lax では、同じ親ドメインの別サービス（same-site）からの POST を防げないため。
    * 確かめ方は sbirds.http.Csrf:
    *  - Sec-Fetch-Site があれば same-origin か none であること
-   *  - Origin（なければ Referer）があれば、PUBLIC_URL のオリジンか、Host ヘッダと同じオリジン（開発時のプロキシ）であること
+   *  - Origin（なければ Referer）があれば、PUBLIC_URL のオリジンであること
    *  - どれもなければブラウザ以外とみなして通す
    * API トークン（Authorization ヘッダ）で認証するリクエストは対象外。
    * devLogin=true（DEV_LOGIN）のときは、画面の開発サーバー（http://localhost:… ・http://127.0.0.1:…）からも受ける。
    */
   def csrf(publicUrl: String, cookieName: String, devLogin: Boolean = false)(routes: HttpRoutes[IO]): HttpRoutes[IO] =
     Csrf.routes(
-      Csrf.Policy(publicUrl, devLocalhost = devLogin).copy(hostFallback = true),
+      Csrf.Policy(publicUrl, devLocalhost = devLogin),
       Csrf.cookieAuth(cookieName),
       ErrorCode.CrossSiteRequest
     )(routes)
