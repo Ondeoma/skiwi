@@ -18,6 +18,7 @@ def initState() = State()
 def refresh(s: State): Unit =
   WorkspaceApi.notifications().foreach { r =>
     s.unread := r.unread
+    sbirds.web.Badge.set(r.unread)
     s.items := r.items
   } // 一時的な失敗は次回
 
@@ -43,6 +44,7 @@ def markRead(s: State, n: Notif): Future[Unit] =
   if (n.read) Future.successful(())
   else WorkspaceApi.markRead(Some(List(n.id))).recover { case _ => s.unread.v }.map { u =>
     s.unread := u
+    sbirds.web.Badge.set(u)
     s.items := s.items.v.map(x => if (x.id == n.id) x.copy(read = true) else x)
   }
 
@@ -67,6 +69,7 @@ def decide(s: State, n: Notif, action: String): Unit = n.requestId.foreach { rid
 def readAll(s: State): Unit =
   WorkspaceApi.markRead().foreach { u =>
     s.unread := u
+    sbirds.web.Badge.set(u)
     s.items := s.items.v.map(_.copy(read = true))
   }
 
