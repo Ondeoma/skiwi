@@ -23,34 +23,29 @@ class FeaturesSpec extends DbSuite {
 
   final case class Env(store: Store, docs: DocStore, ops: OpsStore, app: HttpApp[IO], requests: AccessRequestStore)
 
-  private val res: Resource[IO, Env] = cfg match {
-    case None => Resource.eval(IO.raiseError[Env](new IllegalStateException("TEST_DATABASE_URL not set")))
-    case Some(c) =>
-      for {
-        _ <- Resource.eval(Database.migrate(c))
-        xa <- Database.transactor(c)
-      } yield {
-        val store = new Store(xa)
-        val ops = new OpsStore(xa)
-        val sess = new SessionAuth(store, ops, apiCfg)
-        val docs = new DocStore(xa)
-        val audit = new Audit(ops)
-        val attSt = new AttachmentStore(xa)
-        val blobs = new MemoryBlobStore
-        val attach = new AttachmentRoutes(store, attSt, Some(blobs), sess)
-        val shares = new ShareStore(xa, DbSuite.box)
-        val app =
-          (new ApiRoutes(store, docs, ops, sess, audit, IO.unit, Some(shares)).routes <+>
-            new TrashRoutes(store, sess, audit, Some(blobs)).routes <+>
-            new BulkRoutes(store, sess, audit).routes <+>
-            new PageExtraRoutes(store, docs, ops, sess, audit).routes <+>
-            new ShareRoutes(store, shares, docs, attSt, attach, sess, audit, new SharedCounter(xa)).routes).orNotFound
-        Env(store, docs, ops, app, new AccessRequestStore(xa))
-      }
+  private val res: Resource[IO, Env] = for {
+    xa <- xaResource
+  } yield {
+    val store = new Store(xa)
+    val ops = new OpsStore(xa)
+    val sess = new SessionAuth(store, ops, apiCfg)
+    val docs = new DocStore(xa)
+    val audit = new Audit(ops)
+    val attSt = new AttachmentStore(xa)
+    val blobs = new MemoryBlobStore
+    val attach = new AttachmentRoutes(store, attSt, Some(blobs), sess)
+    val shares = new ShareStore(xa, DbSuite.box)
+    val app =
+      (new ApiRoutes(store, docs, ops, sess, audit, IO.unit, Some(shares)).routes <+>
+        new TrashRoutes(store, sess, audit, Some(blobs)).routes <+>
+        new BulkRoutes(store, sess, audit).routes <+>
+        new PageExtraRoutes(store, docs, ops, sess, audit).routes <+>
+        new ShareRoutes(store, shares, docs, attSt, attach, sess, audit, new SharedCounter(xa)).routes).orNotFound
+    Env(store, docs, ops, app, new AccessRequestStore(xa))
   }
 
   private val fixture = ResourceSuiteLocalFixture("features", res)
-  override def munitFixtures = if cfg.isDefined then List(fixture) else Nil
+  override def munitFixtures = if dbCfg.isDefined then List(fixture) else Nil
   private def env = fixture()
 
   private def user(name: String, groups: List[String] = Nil): IO[(AuthSession, String)] = {

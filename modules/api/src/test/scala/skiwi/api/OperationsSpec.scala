@@ -31,67 +31,62 @@ class OperationsSpec extends DbSuite {
                        blobs: MemoryBlobStore,
                        app: HttpApp[IO])
 
-  private val res: Resource[IO, Env] = cfg match {
-    case None => Resource.eval(IO.raiseError[Env](new IllegalStateException("TEST_DATABASE_URL not set")))
-    case Some(c) =>
-      for {
-        _ <- Resource.eval(Database.migrate(c))
-        xa <- Database.transactor(c)
-        rate = new SharedCounter(xa)
-      } yield {
-        val store = new Store(xa)
-        val ops = new OpsStore(xa)
-        val docs = new DocStore(xa)
-        val sess = new SessionAuth(store, ops, apiCfg)
-        val audit = new Audit(ops)
-        val attSt = new AttachmentStore(xa)
-        val blobs = new MemoryBlobStore
-        val hookSt = new WebhookStore(xa, DbSuite.box)
-        val dbSt = new DatabaseStore(xa, DbSuite.box)
-        val autoSt = new AutomationStore(xa)
-        val autos = new Automations(autoSt, store, ops, dbSt, hookSt)
-        val comments = new CommentStore(xa)
-        val backupSt = new BackupStore(xa)
-        val backups = new BackupService(store, docs, attSt, dbSt, backupSt, Some(blobs), "https://skiwi.example.com")
-        val app =
-          (new LockRoutes(store, sess, audit).routes <+> new AutomationRoutes(store, autoSt, sess, audit).routes <+>
-            new InboundRoutes(
-              store,
-              new InboundStore(xa),
-              dbSt,
-              docs,
-              comments,
-              ops,
-              sess,
-              audit,
-              "https://skiwi.example.com",
-              Some(new Mentions(store, ops, sess)),
-              None,
-              Some(autos),
-              rate
-            ).routes <+>
-            new BackupRoutes(backupSt, backups, Some(blobs), sess, audit).routes <+>
-            new DatabaseRoutes(store, dbSt, ops, sess, audit, Some(autos)).routes <+>
-            new PageExtraRoutes(store, docs, ops, sess, audit, Some(autos)).routes <+>
-            new PageCopyRoutes(store, attSt, Some(blobs), new AccessRequestStore(xa), ops, sess, audit).routes <+>
-            new ApiRoutes(
-              store,
-              docs,
-              ops,
-              sess,
-              audit,
-              IO.unit,
-              None,
-              None,
-              Some(dbSt),
-              Some(autos)
-            ).routes).orNotFound
-        Env(store, docs, ops, autos, backups, backupSt, blobs, app)
-      }
+  private val res: Resource[IO, Env] = for {
+    xa <- xaResource
+    rate = new SharedCounter(xa)
+  } yield {
+    val store = new Store(xa)
+    val ops = new OpsStore(xa)
+    val docs = new DocStore(xa)
+    val sess = new SessionAuth(store, ops, apiCfg)
+    val audit = new Audit(ops)
+    val attSt = new AttachmentStore(xa)
+    val blobs = new MemoryBlobStore
+    val hookSt = new WebhookStore(xa, DbSuite.box)
+    val dbSt = new DatabaseStore(xa, DbSuite.box)
+    val autoSt = new AutomationStore(xa)
+    val autos = new Automations(autoSt, store, ops, dbSt, hookSt)
+    val comments = new CommentStore(xa)
+    val backupSt = new BackupStore(xa)
+    val backups = new BackupService(store, docs, attSt, dbSt, backupSt, Some(blobs), "https://skiwi.example.com")
+    val app =
+      (new LockRoutes(store, sess, audit).routes <+> new AutomationRoutes(store, autoSt, sess, audit).routes <+>
+        new InboundRoutes(
+          store,
+          new InboundStore(xa),
+          dbSt,
+          docs,
+          comments,
+          ops,
+          sess,
+          audit,
+          "https://skiwi.example.com",
+          Some(new Mentions(store, ops, sess)),
+          None,
+          Some(autos),
+          rate
+        ).routes <+>
+        new BackupRoutes(backupSt, backups, Some(blobs), sess, audit).routes <+>
+        new DatabaseRoutes(store, dbSt, ops, sess, audit, Some(autos)).routes <+>
+        new PageExtraRoutes(store, docs, ops, sess, audit, Some(autos)).routes <+>
+        new PageCopyRoutes(store, attSt, Some(blobs), new AccessRequestStore(xa), ops, sess, audit).routes <+>
+        new ApiRoutes(
+          store,
+          docs,
+          ops,
+          sess,
+          audit,
+          IO.unit,
+          None,
+          None,
+          Some(dbSt),
+          Some(autos)
+        ).routes).orNotFound
+    Env(store, docs, ops, autos, backups, backupSt, blobs, app)
   }
 
   private val fixture = ResourceSuiteLocalFixture("operations", res)
-  override def munitFixtures = if cfg.isDefined then List(fixture) else Nil
+  override def munitFixtures = if dbCfg.isDefined then List(fixture) else Nil
   private def env = fixture()
 
   private def user(name: String, groups: List[String] = Nil): IO[(AuthSession, String)] = {

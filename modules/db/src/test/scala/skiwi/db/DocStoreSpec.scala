@@ -14,16 +14,8 @@ import scala.concurrent.duration.*
 /** 圧縮の安全性（複数ノード対応）: 届けたと分かっているものだけを消す。 */
 class DocStoreSpec extends DbSuite {
 
-  private val res = cfg match {
-    case None =>
-      Resource.eval(IO.raiseError[doobie.Transactor[IO]](new IllegalStateException("TEST_DATABASE_URL not set")))
-    case Some(c) => Resource.eval(Database.migrate(c)) *> Database.transactor(c)
-  }
-  private val fixture = ResourceSuiteLocalFixture("xa", res)
-  override def munitFixtures = if cfg.isDefined then List(fixture) else Nil
-
   private def setup: IO[(DocStore, UUID, UUID)] = {
-    val xa = fixture()
+    val xa = xaFixture()
     val store = new Store(xa)
     for {
       u <- store.upsertUser(s"doc-${UUID.randomUUID()}", None, "圧縮")
@@ -80,7 +72,7 @@ class DocStoreSpec extends DbSuite {
 
   test("cluster registry: heartbeat, alive window, leave") {
     run {
-      val cs = new ClusterStore(fixture())
+      val cs = new ClusterStore(xaFixture())
       val id = s"test-node-${UUID.randomUUID().toString.take(6)}"
       for {
         _ <- cs.heartbeat(id, "http://10.0.0.9:8080")
@@ -96,8 +88,8 @@ class DocStoreSpec extends DbSuite {
 
   test("PgBus delivers notifications across connections") {
     run {
-      val c = cfg.get
-      val bus = new PgBus(c, fixture())
+      val c = dbCfg.get
+      val bus = new PgBus(c, xaFixture())
       for {
         got <- Deferred[IO, String]
         conn <- Deferred[IO, Unit]
@@ -112,7 +104,7 @@ class DocStoreSpec extends DbSuite {
 
   test("メンション・ToDo の担当は、ページを閲覧できる人だけを記録する（本文に書かれただけの人には通知・ToDo を作らない）") {
     run {
-      val xa = fixture()
+      val xa = xaFixture()
       val store = new Store(xa)
       def str(s: String) = Json.fromString(s)
       def mention(id: UUID) = Json.obj("type" -> str("mention"), "attrs" -> Json.obj("userId" -> str(id.toString)))

@@ -14,15 +14,6 @@ import java.util.UUID
 /** メール送信ワーカー: 本文の組み立て、権限のない宛先・メールなしのスキップ、送信済み記録、再試行。 */
 class NotifierSpec extends DbSuite {
 
-  private val res = cfg match {
-    case None =>
-      Resource.eval(IO.raiseError[doobie.Transactor[IO]](new IllegalStateException("TEST_DATABASE_URL not set")))
-    case Some(c) => Resource.eval(Database.migrate(c)) *> Database.transactor(c)
-  }
-
-  private val fixture = ResourceSuiteLocalFixture("xa", res)
-  override def munitFixtures = if cfg.isDefined then List(fixture) else Nil
-
   /** 他テストのアウトボックスを巻き込まないよう、このテストのページに限定して処理させる。 */
   private def drainFor(xa: doobie.Transactor[IO], pages: Set[UUID]): IO[Unit] = {
     val arr = pages.toArray
@@ -32,7 +23,7 @@ class NotifierSpec extends DbSuite {
 
   test("renders and sends Japanese mails, skipping recipients without access or email") {
     run {
-      val xa = fixture()
+      val xa = xaFixture()
       val store = new Store(xa)
       val ops = new OpsStore(xa)
       val mailer = new MemoryMailer
@@ -78,7 +69,7 @@ class NotifierSpec extends DbSuite {
 
   test("failed sends are retried with backoff") {
     run {
-      val xa = fixture()
+      val xa = xaFixture()
       val store = new Store(xa)
       val ops = new OpsStore(xa)
       val failing = new Mailer {

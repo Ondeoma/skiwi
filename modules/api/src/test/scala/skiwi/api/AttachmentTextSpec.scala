@@ -140,29 +140,24 @@ class AttachmentTextSpec extends DbSuite {
                        indexer: AttachmentIndexer,
                        app: HttpApp[IO])
 
-  private val res: Resource[IO, Env] = cfg match {
-    case None => Resource.eval(IO.raiseError[Env](new IllegalStateException("TEST_DATABASE_URL not set")))
-    case Some(c) =>
-      for {
-        _ <- Resource.eval(Database.migrate(c))
-        xa <- Database.transactor(c)
-        sem <- Resource.eval(Semaphore[IO](2))
-      } yield {
-        val store = new Store(xa)
-        val sess = new SessionAuth(store, new OpsStore(xa), apiCfg)
-        val blobs = new MemoryBlobStore
-        val att = new AttachmentStore(xa)
-        // アップロードの直後の取り出しは使わず、テストの中で index を呼ぶ
-        val indexer = new AttachmentIndexer(att, Some(blobs), sem, maxBytes = 200 * 1024)
-        val app =
-          (new SearchRoutes(store, new SearchStore(xa), sess).routes <+>
-            new AttachmentRoutes(store, att, Some(blobs), sess, maxBytes = 1024 * 1024).routes).orNotFound
-        Env(store, new DocStore(xa), att, indexer, app)
-      }
+  private val res: Resource[IO, Env] = for {
+    xa <- xaResource
+    sem <- Resource.eval(Semaphore[IO](2))
+  } yield {
+    val store = new Store(xa)
+    val sess = new SessionAuth(store, new OpsStore(xa), apiCfg)
+    val blobs = new MemoryBlobStore
+    val att = new AttachmentStore(xa)
+    // アップロードの直後の取り出しは使わず、テストの中で index を呼ぶ
+    val indexer = new AttachmentIndexer(att, Some(blobs), sem, maxBytes = 200 * 1024)
+    val app =
+      (new SearchRoutes(store, new SearchStore(xa), sess).routes <+>
+        new AttachmentRoutes(store, att, Some(blobs), sess, maxBytes = 1024 * 1024).routes).orNotFound
+    Env(store, new DocStore(xa), att, indexer, app)
   }
 
   private val fixture = ResourceSuiteLocalFixture("attachment-text", res)
-  override def munitFixtures = if cfg.isDefined then List(fixture) else Nil
+  override def munitFixtures = if dbCfg.isDefined then List(fixture) else Nil
   private def env = fixture()
 
   private def user(name: String): IO[(AuthSession, String)] = {

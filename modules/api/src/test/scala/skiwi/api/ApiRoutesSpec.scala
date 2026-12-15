@@ -18,23 +18,17 @@ class ApiRoutesSpec extends DbSuite {
 
   private val apiCfg = ApiConfig(adminGroups = Set("skiwi-admins"), cookieSecure = false)
 
-  private val res: Resource[IO, (Store, HttpApp[IO])] = cfg match {
-    case None =>
-      Resource.eval(IO.raiseError[(Store, HttpApp[IO])](new IllegalStateException("TEST_DATABASE_URL not set")))
-    case Some(c) =>
-      for {
-        _ <- Resource.eval(Database.migrate(c))
-        xa <- Database.transactor(c)
-      } yield {
-        val store = new Store(xa)
-        val ops = new OpsStore(xa)
-        val sess = new SessionAuth(store, ops, apiCfg)
-        (store, new ApiRoutes(store, new DocStore(xa), ops, sess, new Audit(ops)).routes.orNotFound)
-      }
+  private val res: Resource[IO, (Store, HttpApp[IO])] = for {
+    xa <- xaResource
+  } yield {
+    val store = new Store(xa)
+    val ops = new OpsStore(xa)
+    val sess = new SessionAuth(store, ops, apiCfg)
+    (store, new ApiRoutes(store, new DocStore(xa), ops, sess, new Audit(ops)).routes.orNotFound)
   }
 
   private val fixture = ResourceSuiteLocalFixture("api", res)
-  override def munitFixtures = if cfg.isDefined then List(fixture) else Nil
+  override def munitFixtures = if dbCfg.isDefined then List(fixture) else Nil
 
   private def login(name: String, groups: List[String] = Nil): IO[String] = {
     val (store, _) = fixture()

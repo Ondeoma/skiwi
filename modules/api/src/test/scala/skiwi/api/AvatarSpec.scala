@@ -20,23 +20,18 @@ class AvatarSpec extends DbSuite {
 
   final case class Env(store: Store, app: HttpApp[IO])
 
-  private val res: Resource[IO, Env] = cfg match {
-    case None => Resource.eval(IO.raiseError[Env](new IllegalStateException("TEST_DATABASE_URL not set")))
-    case Some(c) =>
-      for {
-        _ <- Resource.eval(Database.migrate(c))
-        xa <- Database.transactor(c)
-      } yield {
-        val store = new Store(xa)
-        val ops = new OpsStore(xa)
-        val sess = new SessionAuth(store, ops, ApiConfig(adminGroups = Set.empty, cookieSecure = false))
-        val api = new ApiRoutes(store, new DocStore(xa), ops, sess, new Audit(ops))
-        Env(store, (new AvatarRoutes(ops, sess, maxBytes = 64).routes <+> api.routes).orNotFound)
-      }
+  private val res: Resource[IO, Env] = for {
+    xa <- xaResource
+  } yield {
+    val store = new Store(xa)
+    val ops = new OpsStore(xa)
+    val sess = new SessionAuth(store, ops, ApiConfig(adminGroups = Set.empty, cookieSecure = false))
+    val api = new ApiRoutes(store, new DocStore(xa), ops, sess, new Audit(ops))
+    Env(store, (new AvatarRoutes(ops, sess, maxBytes = 64).routes <+> api.routes).orNotFound)
   }
 
   private val fixture = ResourceSuiteLocalFixture("avatar", res)
-  override def munitFixtures = if cfg.isDefined then List(fixture) else Nil
+  override def munitFixtures = if dbCfg.isDefined then List(fixture) else Nil
   private def env = fixture()
 
   private def user(name: String): IO[(User, String)] = {

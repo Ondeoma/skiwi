@@ -35,52 +35,47 @@ class WorkflowSpec extends DbSuite {
                        svc: WebhookService,
                        app: HttpApp[IO])
 
-  private val res: Resource[IO, Env] = cfg match {
-    case None => Resource.eval(IO.raiseError[Env](new IllegalStateException("TEST_DATABASE_URL not set")))
-    case Some(c) =>
-      for {
-        _ <- Resource.eval(Database.migrate(c))
-        xa <- Database.transactor(c)
-        http <- NetGuard.client(NetGuard.Policy.allowAll)
-      } yield {
-        val store = new Store(xa)
-        val ops = new OpsStore(xa)
-        val docs = new DocStore(xa)
-        val sess = new SessionAuth(store, ops, apiCfg)
-        val audit = new Audit(ops)
-        val attSt = new AttachmentStore(xa)
-        val blobs = new MemoryBlobStore
-        val hooks = new WebhookStore(xa, DbSuite.box)
-        val svc = new WebhookService(hooks, store, "https://skiwi.example.com", http, allowHttp = true)
-        val dbSt = new DatabaseStore(xa, DbSuite.box)
-        val shareR = new ShareRoutes(
-          store,
-          new ShareStore(xa, DbSuite.box),
-          docs,
-          attSt,
-          new AttachmentRoutes(store, attSt, Some(blobs), sess),
-          sess,
-          audit,
-          new SharedCounter(xa),
-          true,
-          "https://skiwi.example.com",
-          Some(svc)
-        )
-        val mentions = new Mentions(store, ops, sess)
-        val app =
-          (shareR.routes <+> new BulkRoutes(store, sess, audit, IO.unit, Some(svc)).routes <+>
-            new WebhookRoutes(store, hooks, svc, sess, audit).routes <+>
-            new DatabaseRoutes(store, dbSt, ops, sess, audit).routes <+>
-            new PageExtraRoutes(store, docs, ops, sess, audit).routes <+>
-            new CommentRoutes(store, new CommentStore(xa), ops, sess, audit, mentions, Some(svc)).routes <+>
-            new PageCopyRoutes(store, attSt, Some(blobs), new AccessRequestStore(xa), ops, sess, audit).routes <+>
-            new ApiRoutes(store, docs, ops, sess, audit, IO.unit, None, Some(svc), Some(dbSt)).routes).orNotFound
-        Env(store, docs, ops, hooks, svc, app)
-      }
+  private val res: Resource[IO, Env] = for {
+    xa <- xaResource
+    http <- NetGuard.client(NetGuard.Policy.allowAll)
+  } yield {
+    val store = new Store(xa)
+    val ops = new OpsStore(xa)
+    val docs = new DocStore(xa)
+    val sess = new SessionAuth(store, ops, apiCfg)
+    val audit = new Audit(ops)
+    val attSt = new AttachmentStore(xa)
+    val blobs = new MemoryBlobStore
+    val hooks = new WebhookStore(xa, DbSuite.box)
+    val svc = new WebhookService(hooks, store, "https://skiwi.example.com", http, allowHttp = true)
+    val dbSt = new DatabaseStore(xa, DbSuite.box)
+    val shareR = new ShareRoutes(
+      store,
+      new ShareStore(xa, DbSuite.box),
+      docs,
+      attSt,
+      new AttachmentRoutes(store, attSt, Some(blobs), sess),
+      sess,
+      audit,
+      new SharedCounter(xa),
+      true,
+      "https://skiwi.example.com",
+      Some(svc)
+    )
+    val mentions = new Mentions(store, ops, sess)
+    val app =
+      (shareR.routes <+> new BulkRoutes(store, sess, audit, IO.unit, Some(svc)).routes <+>
+        new WebhookRoutes(store, hooks, svc, sess, audit).routes <+>
+        new DatabaseRoutes(store, dbSt, ops, sess, audit).routes <+>
+        new PageExtraRoutes(store, docs, ops, sess, audit).routes <+>
+        new CommentRoutes(store, new CommentStore(xa), ops, sess, audit, mentions, Some(svc)).routes <+>
+        new PageCopyRoutes(store, attSt, Some(blobs), new AccessRequestStore(xa), ops, sess, audit).routes <+>
+        new ApiRoutes(store, docs, ops, sess, audit, IO.unit, None, Some(svc), Some(dbSt)).routes).orNotFound
+    Env(store, docs, ops, hooks, svc, app)
   }
 
   private val fixture = ResourceSuiteLocalFixture("workflow", res)
-  override def munitFixtures = if cfg.isDefined then List(fixture) else Nil
+  override def munitFixtures = if dbCfg.isDefined then List(fixture) else Nil
   private def env = fixture()
 
   private def user(name: String): IO[(AuthSession, String)] = {
@@ -517,7 +512,7 @@ class WorkflowSpec extends DbSuite {
   }
 
   private lazy val xaOf: doobie.Transactor[IO] = {
-    val c = cfg.get
+    val c = dbCfg.get
     doobie.Transactor.fromDriverManager[IO]("org.postgresql.Driver", c.url, c.user, c.password, None)
   }
 

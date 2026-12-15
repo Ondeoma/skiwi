@@ -23,30 +23,25 @@ class AgentAccountsSpec extends DbSuite {
 
   final case class Env(store: Store, scim: ScimStore, app: HttpApp[IO])
 
-  private val res: Resource[IO, Env] = cfg match {
-    case None => Resource.eval(IO.raiseError[Env](new IllegalStateException("TEST_DATABASE_URL not set")))
-    case Some(c) =>
-      for {
-        _ <- Resource.eval(Database.migrate(c))
-        xa <- Database.transactor(c)
-      } yield {
-        val store = new Store(xa)
-        val docs = new DocStore(xa)
-        val ops = new OpsStore(xa)
-        val sess = new SessionAuth(store, ops, apiCfg)
-        val audit = new Audit(ops)
-        val rest = new ApiRoutes(store, docs, ops, sess, audit, IO.unit).routes <+>
-          new OpsRoutes(ops, sess, audit).routes
-        val routes = rest <+> new McpRoutes(rest, sess, "https://skiwi.example.com").routes
-        val app = cats.data.Kleisli { (req: Request[IO]) =>
-          routes.orNotFound.run(req).recoverWith { case ReadOnlyTokenError => IO.pure(Response[IO](Status.Forbidden)) }
-        }
-        Env(store, new ScimStore(xa), app)
-      }
+  private val res: Resource[IO, Env] = for {
+    xa <- xaResource
+  } yield {
+    val store = new Store(xa)
+    val docs = new DocStore(xa)
+    val ops = new OpsStore(xa)
+    val sess = new SessionAuth(store, ops, apiCfg)
+    val audit = new Audit(ops)
+    val rest = new ApiRoutes(store, docs, ops, sess, audit, IO.unit).routes <+>
+      new OpsRoutes(ops, sess, audit).routes
+    val routes = rest <+> new McpRoutes(rest, sess, "https://skiwi.example.com").routes
+    val app = cats.data.Kleisli { (req: Request[IO]) =>
+      routes.orNotFound.run(req).recoverWith { case ReadOnlyTokenError => IO.pure(Response[IO](Status.Forbidden)) }
+    }
+    Env(store, new ScimStore(xa), app)
   }
 
   private val fixture = ResourceSuiteLocalFixture("agents", res)
-  override def munitFixtures = if cfg.isDefined then List(fixture) else Nil
+  override def munitFixtures = if dbCfg.isDefined then List(fixture) else Nil
   private def env = fixture()
 
   /** ログインした人（Cookie のセッション） */

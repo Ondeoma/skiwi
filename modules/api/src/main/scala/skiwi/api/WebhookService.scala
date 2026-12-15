@@ -2,6 +2,7 @@ package skiwi.api
 
 import sbirds.net.NetGuard
 import sbirds.db.*
+import sbirds.links.ChatPayloads
 import skiwi.shared.Titles
 
 import cats.effect.*
@@ -115,27 +116,10 @@ final class WebhookService(hooks: WebhookStore,
 
   private def payload(format: String, m: Msg, deliveryId: Long): Json = format match {
     case "slack" =>
-      val t = m.url.fold(m.text)(u => s"${m.text}\n<$u|${m.title.replace("|", "｜").replace(">", "＞")}>")
-      Json.obj("text" -> t.asJson)
+      ChatPayloads.slack(m.url.fold(m.text)(u => s"${m.text}\n${ChatPayloads.slackLink(u, m.title)}"))
     case "teams" =>
       // Teams のワークフロー（Webhook を受け取ってチャネルに投稿する）向けの Adaptive Card
-      val body = Json.arr(Json.obj("type" -> "TextBlock".asJson, "text" -> m.text.asJson, "wrap" -> true.asJson))
-      val actions = m.url.toList.map(u =>
-        Json.obj("type" -> "Action.OpenUrl".asJson, "title" -> "skiwi で開く".asJson, "url" -> u.asJson)
-      )
-      Json.obj(
-        "type" -> "message".asJson,
-        "attachments" -> Json.arr(Json.obj(
-          "contentType" -> "application/vnd.microsoft.card.adaptive".asJson,
-          "content" -> Json.obj(
-            "$schema" -> "http://adaptivecards.io/schemas/adaptive-card.json".asJson,
-            "type" -> "AdaptiveCard".asJson,
-            "version" -> "1.4".asJson,
-            "body" -> body,
-            "actions" -> Json.fromValues(actions)
-          )
-        ))
-      )
+      ChatPayloads.teams(m.text, m.url.map("skiwi で開く" -> _))
     case _ =>
       Json.obj(
         "id" -> deliveryId.asJson,

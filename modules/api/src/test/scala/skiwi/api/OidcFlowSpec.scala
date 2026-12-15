@@ -24,13 +24,8 @@ class OidcFlowSpec extends DbSuite {
   private val oidcCfg = OidcConfig(issuer, "skiwi-client", "s3cret", "https://skiwi.test/auth/callback")
 
   test("authorization code + PKCE flow creates a session with groups") {
-    if cfg.isEmpty then IO(assume(false, "TEST_DATABASE_URL not set"))
-    else {
-      val c = cfg.get
-      (for {
-        _ <- Resource.eval(Database.migrate(c))
-        xa <- Database.transactor(c)
-      } yield xa).use { xa =>
+    run {
+      xaResource.use { xa =>
         val store = new Store(xa)
         for {
           challenge <- Ref.of[IO, String]("")

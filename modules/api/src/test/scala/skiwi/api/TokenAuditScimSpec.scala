@@ -1,6 +1,5 @@
 package skiwi.api
 
-import sbirds.db.*
 import cats.effect.*
 import cats.syntax.all.*
 import doobie.implicits.*
@@ -30,32 +29,27 @@ class TokenAuditScimSpec extends DbSuite {
                        app: HttpApp[IO],
                        changed: Ref[IO, Int])
 
-  private val res: Resource[IO, Env] = cfg match {
-    case None => Resource.eval(IO.raiseError[Env](new IllegalStateException("TEST_DATABASE_URL not set")))
-    case Some(c) =>
-      for {
-        _ <- Resource.eval(Database.migrate(c))
-        xa <- Database.transactor(c)
-        changed <- Resource.eval(Ref.of[IO, Int](0))
-      } yield {
-        val store = new Store(xa)
-        val docs = new DocStore(xa)
-        val ops = new OpsStore(xa)
-        val sess = new SessionAuth(store, ops, apiCfg)
-        val audit = new Audit(ops)
-        val bump = changed.update(_ + 1)
-        val routes = new ApiRoutes(store, docs, ops, sess, audit, bump).routes <+>
-          new OpsRoutes(ops, sess, audit).routes <+>
-          new ScimRoutes(new ScimStore(xa), scimToken, audit, bump).routes
-        val app = cats.data.Kleisli { (req: Request[IO]) =>
-          routes.orNotFound.run(req).recoverWith { case ReadOnlyTokenError => IO.pure(Response[IO](Status.Forbidden)) }
-        }
-        Env(xa, store, docs, ops, app, changed)
-      }
+  private val res: Resource[IO, Env] = for {
+    xa <- xaResource
+    changed <- Resource.eval(Ref.of[IO, Int](0))
+  } yield {
+    val store = new Store(xa)
+    val docs = new DocStore(xa)
+    val ops = new OpsStore(xa)
+    val sess = new SessionAuth(store, ops, apiCfg)
+    val audit = new Audit(ops)
+    val bump = changed.update(_ + 1)
+    val routes = new ApiRoutes(store, docs, ops, sess, audit, bump).routes <+>
+      new OpsRoutes(ops, sess, audit).routes <+>
+      new ScimRoutes(new ScimStore(xa), scimToken, audit, bump).routes
+    val app = cats.data.Kleisli { (req: Request[IO]) =>
+      routes.orNotFound.run(req).recoverWith { case ReadOnlyTokenError => IO.pure(Response[IO](Status.Forbidden)) }
+    }
+    Env(xa, store, docs, ops, app, changed)
   }
 
   private val fixture = ResourceSuiteLocalFixture("env", res)
-  override def munitFixtures = if cfg.isDefined then List(fixture) else Nil
+  override def munitFixtures = if dbCfg.isDefined then List(fixture) else Nil
   private def env = fixture()
 
   private final case class Who(token: String, id: UUID, name: String)
@@ -421,9 +415,11 @@ class TokenAuditScimSpec extends DbSuite {
 
   test("directory search finds users and groups by Japanese name") {
     run {
+      // 前の実行で作った人が上限（20 件）を超えて残っていても見つかるよう、作った人だけに当たる名前で探す
+      val name = s"検索対象 ${UUID.randomUUID().toString.take(4)}"
       for {
-        u <- login(s"検索対象 ${UUID.randomUUID().toString.take(4)}", List("開発部"), Some("kensaku@example.com"))
-        (st, j) <- call(as(u), Method.GET, s"/api/directory?q=${java.net.URLEncoder.encode("検索対象", "UTF-8")}")
+        u <- login(name, List("開発部"), Some("kensaku@example.com"))
+        (st, j) <- call(as(u), Method.GET, s"/api/directory?q=${java.net.URLEncoder.encode(name, "UTF-8")}")
         (_, g) <- call(as(u), Method.GET, s"/api/directory?q=${java.net.URLEncoder.encode("開発", "UTF-8")}")
       } yield {
         assertEquals(st, Status.Ok)

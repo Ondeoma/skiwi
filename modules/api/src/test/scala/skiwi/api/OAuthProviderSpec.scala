@@ -30,49 +30,44 @@ class OAuthProviderSpec extends DbSuite {
 
   final case class Env(store: Store, ops: OpsStore, ist: IntegrationStore, app: HttpApp[IO])
 
-  private val res: Resource[IO, Env] = cfg match {
-    case None => Resource.eval(IO.raiseError[Env](new IllegalStateException("TEST_DATABASE_URL not set")))
-    case Some(c) =>
-      for {
-        _ <- Resource.eval(Database.migrate(c))
-        xa <- Database.transactor(c)
-      } yield {
-        val store = new Store(xa)
-        val ops = new OpsStore(xa)
-        val sess = new SessionAuth(store, ops, apiCfg)
-        val ist = new IntegrationStore(xa)
-        // OAUTH_CLIENTS のクライアント（読み書きを許す）も1つ足す
-        val oauth = new OAuthProviderRoutes(
-          ist,
-          ops,
-          store,
-          sess,
-          new Audit(ops),
-          cookieSecure = false,
-          List(OAuthClient(
-            rwId,
-            OAuthProviderRoutes.hashSecret(rwSecret),
-            rwRedirect,
-            "skakapo",
-            List("read", "write")
-          ))
-        )
-        // 読み取り専用のトークンでの書き込みの確認のため、ページの作成（ApiRoutes）もつなぐ
-        val api = new ApiRoutes(store, new DocStore(xa), ops, sess, new Audit(ops))
-        val app = (oauth.routes <+> api.routes).orNotFound
-        Env(
-          store,
-          ops,
-          ist,
-          HttpApp[IO](r =>
-            app.run(r).recoverWith { case ReadOnlyTokenError => IO.pure(Response[IO](Status.Forbidden)) }
-          )
-        )
-      }
+  private val res: Resource[IO, Env] = for {
+    xa <- xaResource
+  } yield {
+    val store = new Store(xa)
+    val ops = new OpsStore(xa)
+    val sess = new SessionAuth(store, ops, apiCfg)
+    val ist = new IntegrationStore(xa)
+    // OAUTH_CLIENTS のクライアント（読み書きを許す）も1つ足す
+    val oauth = new OAuthProviderRoutes(
+      ist,
+      ops,
+      store,
+      sess,
+      new Audit(ops),
+      cookieSecure = false,
+      List(OAuthClient(
+        rwId,
+        OAuthProviderRoutes.hashSecret(rwSecret),
+        rwRedirect,
+        "skakapo",
+        List("read", "write")
+      ))
+    )
+    // 読み取り専用のトークンでの書き込みの確認のため、ページの作成（ApiRoutes）もつなぐ
+    val api = new ApiRoutes(store, new DocStore(xa), ops, sess, new Audit(ops))
+    val app = (oauth.routes <+> api.routes).orNotFound
+    Env(
+      store,
+      ops,
+      ist,
+      HttpApp[IO](r =>
+        app.run(r).recoverWith { case ReadOnlyTokenError => IO.pure(Response[IO](Status.Forbidden)) }
+      )
+    )
   }
 
   private val fixture = ResourceSuiteLocalFixture("oauth-provider", res)
-  override def munitFixtures = if cfg.isDefined then List(fixture) else Nil
+  override def munitFixtures = if dbCfg.isDefined then List(fixture) else Nil
   private def env = fixture()
 
   private def user(name: String, groups: List[String] = Nil): IO[(User, String)] = {

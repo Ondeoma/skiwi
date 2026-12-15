@@ -116,37 +116,32 @@ class IntegrationSpec extends DbSuite {
       }
   }.orNotFound
 
-  private val res: Resource[IO, Env] = cfg match {
-    case None => Resource.eval(IO.raiseError[Env](new IllegalStateException("TEST_DATABASE_URL not set")))
-    case Some(c) =>
-      for {
-        _ <- Resource.eval(Database.migrate(c))
-        xa <- Database.transactor(c)
-        seen <- Resource.eval(Ref.of[IO, Seen](Seen()))
-        revoked <- Resource.eval(Ref.of[IO, Set[String]](Set.empty))
-        cache <- Resource.eval(IntegrationRoutes.newCache)
-      } yield {
-        val store = new Store(xa)
-        val ops = new OpsStore(xa)
-        val sess = new SessionAuth(store, ops, apiCfg)
-        val ist = new IntegrationStore(xa)
-        val http = Client.fromHttpApp(fakeSkea(seen, revoked))
-        val app = new IntegrationRoutes(
-          LinkedService.all,
-          ist,
-          sess,
-          new Audit(ops),
-          http,
-          "https://skiwi.example.com",
-          box,
-          cache
-        ).routes.orNotFound
-        Env(store, app, seen, revoked, ist, ops)
-      }
+  private val res: Resource[IO, Env] = for {
+    xa <- xaResource
+    seen <- Resource.eval(Ref.of[IO, Seen](Seen()))
+    revoked <- Resource.eval(Ref.of[IO, Set[String]](Set.empty))
+    cache <- Resource.eval(IntegrationRoutes.newCache)
+  } yield {
+    val store = new Store(xa)
+    val ops = new OpsStore(xa)
+    val sess = new SessionAuth(store, ops, apiCfg)
+    val ist = new IntegrationStore(xa)
+    val http = Client.fromHttpApp(fakeSkea(seen, revoked))
+    val app = new IntegrationRoutes(
+      LinkedService.all,
+      ist,
+      sess,
+      new Audit(ops),
+      http,
+      "https://skiwi.example.com",
+      box,
+      cache
+    ).routes.orNotFound
+    Env(store, app, seen, revoked, ist, ops)
   }
 
   private val fixture = ResourceSuiteLocalFixture("skea", res)
-  override def munitFixtures = if cfg.isDefined then List(fixture) else Nil
+  override def munitFixtures = if dbCfg.isDefined then List(fixture) else Nil
   private def env = fixture()
 
   private def user(name: String, groups: List[String] = Nil): IO[(User, String)] = {

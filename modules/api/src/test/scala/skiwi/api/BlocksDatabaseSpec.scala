@@ -24,37 +24,32 @@ class BlocksDatabaseSpec extends DbSuite {
 
   final case class Env(store: Store, app: HttpApp[IO], privateApp: HttpApp[IO])
 
-  private val res: Resource[IO, Env] = cfg match {
-    case None => Resource.eval(IO.raiseError[Env](new IllegalStateException("TEST_DATABASE_URL not set")))
-    case Some(c) =>
-      for {
-        _ <- Resource.eval(Database.migrate(c))
-        xa <- Database.transactor(c)
-        rate = new SharedCounter(xa)
-        cache <- Resource.eval(Ref.of[IO, Map[String, (Long, UnfurlDto)]](Map.empty))
-        cache2 <- Resource.eval(Ref.of[IO, Map[String, (Long, UnfurlDto)]](Map.empty))
-        guarded <- NetGuard.client(NetGuard.Policy.publicOnly)
-        open <- NetGuard.client(NetGuard.Policy.allowAll)
-      } yield {
-        val store = new Store(xa)
-        val ops = new OpsStore(xa)
-        val docs = new DocStore(xa)
-        val sess = new SessionAuth(store, ops, apiCfg)
-        val audit = new Audit(ops)
-        val dbSt = new DatabaseStore(xa, DbSuite.box)
-        val common = new FormRoutes(store, dbSt, sess, audit, "https://skiwi.example.com", rate).routes <+>
-          new DatabaseRoutes(store, dbSt, ops, sess, audit).routes <+>
-          new ApiRoutes(store, docs, ops, sess, audit, IO.unit, None, None, Some(dbSt)).routes
-        Env(
-          store,
-          (new UnfurlRoutes(sess, guarded, cache, rate).routes <+> common).orNotFound,
-          (new UnfurlRoutes(sess, open, cache2, rate).routes <+> common).orNotFound
-        )
-      }
+  private val res: Resource[IO, Env] = for {
+    xa <- xaResource
+    rate = new SharedCounter(xa)
+    cache <- Resource.eval(UnfurlRoutes.newCache)
+    cache2 <- Resource.eval(UnfurlRoutes.newCache)
+    guarded <- NetGuard.client(NetGuard.Policy.publicOnly)
+    open <- NetGuard.client(NetGuard.Policy.allowAll)
+  } yield {
+    val store = new Store(xa)
+    val ops = new OpsStore(xa)
+    val docs = new DocStore(xa)
+    val sess = new SessionAuth(store, ops, apiCfg)
+    val audit = new Audit(ops)
+    val dbSt = new DatabaseStore(xa, DbSuite.box)
+    val common = new FormRoutes(store, dbSt, sess, audit, "https://skiwi.example.com", rate).routes <+>
+      new DatabaseRoutes(store, dbSt, ops, sess, audit).routes <+>
+      new ApiRoutes(store, docs, ops, sess, audit, IO.unit, None, None, Some(dbSt)).routes
+    Env(
+      store,
+      (new UnfurlRoutes(sess, guarded, cache, rate).routes <+> common).orNotFound,
+      (new UnfurlRoutes(sess, open, cache2, rate).routes <+> common).orNotFound
+    )
   }
 
   private val fixture = ResourceSuiteLocalFixture("blocksdatabase", res)
-  override def munitFixtures = if cfg.isDefined then List(fixture) else Nil
+  override def munitFixtures = if dbCfg.isDefined then List(fixture) else Nil
   private def env = fixture()
 
   private def user(name: String): IO[(AuthSession, String)] = {

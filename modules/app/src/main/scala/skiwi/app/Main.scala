@@ -10,6 +10,7 @@ import org.http4s.circe.CirceEntityEncoder.*
 import org.http4s.dsl.io.*
 import org.http4s.ember.client.EmberClientBuilder
 import org.http4s.ember.server.EmberServerBuilder
+import sbirds.http.ServerTls.buildWithTls
 import skiwi.api.*
 import sbirds.auth.{IdpDirectory, OidcClient, OidcConfig}
 import skiwi.collab.{ClusterManager, Collab, CollabConfig}
@@ -222,7 +223,7 @@ object Main extends IOApp.Simple {
         commentSt = new CommentStore(xa)
         commentR = new CommentRoutes(store, commentSt, ops, sess, audit, mentions, Some(hooks))
         formR = new FormRoutes(store, dbSt, sess, audit, cfg.publicUrl, counter, Some(hooks), Some(autos))
-        unfurlCache <- Resource.eval(Ref.of[IO, Map[String, (Long, UnfurlDto)]](Map.empty))
+        unfurlCache <- Resource.eval(UnfurlRoutes.newCache)
         unfurlR = new UnfurlRoutes(sess, unfurlHttp, unfurlCache, counter)
         integCache <- Resource.eval(IntegrationRoutes.newCache)
         integSt = new IntegrationStore(xa)
@@ -316,7 +317,7 @@ object Main extends IOApp.Simple {
               cfg.devLogin
             )(RateLimit(all, cfg.rateLimit))).orNotFound)))
           }
-          .build
+          .buildWithTls
         _ <- Resource.eval(
           sbirds.observe.Log.println(s"[skiwi] listening on ${cfg.httpBind}:${cfg.port} (${cfg.publicUrl})")
         )

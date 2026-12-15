@@ -27,25 +27,20 @@ class SearchAttachmentSpec extends DbSuite {
 
   final case class Env(store: Store, docs: DocStore, blobs: MemoryBlobStore, app: HttpApp[IO])
 
-  private val res: Resource[IO, Env] = cfg match {
-    case None => Resource.eval(IO.raiseError[Env](new IllegalStateException("TEST_DATABASE_URL not set")))
-    case Some(c) =>
-      for {
-        _ <- Resource.eval(Database.migrate(c))
-        xa <- Database.transactor(c)
-      } yield {
-        val store = new Store(xa)
-        val sess = new SessionAuth(store, new OpsStore(xa), apiCfg)
-        val blobs = new MemoryBlobStore
-        val app =
-          (new SearchRoutes(store, new SearchStore(xa), sess).routes <+>
-            new AttachmentRoutes(store, new AttachmentStore(xa), Some(blobs), sess, maxBytes = 1024).routes).orNotFound
-        Env(store, new DocStore(xa), blobs, app)
-      }
+  private val res: Resource[IO, Env] = for {
+    xa <- xaResource
+  } yield {
+    val store = new Store(xa)
+    val sess = new SessionAuth(store, new OpsStore(xa), apiCfg)
+    val blobs = new MemoryBlobStore
+    val app =
+      (new SearchRoutes(store, new SearchStore(xa), sess).routes <+>
+        new AttachmentRoutes(store, new AttachmentStore(xa), Some(blobs), sess, maxBytes = 1024).routes).orNotFound
+    Env(store, new DocStore(xa), blobs, app)
   }
 
   private val fixture = ResourceSuiteLocalFixture("env", res)
-  override def munitFixtures = if cfg.isDefined then List(fixture) else Nil
+  override def munitFixtures = if dbCfg.isDefined then List(fixture) else Nil
   private def env = fixture()
 
   private def user(name: String): IO[(AuthSession, String)] = {

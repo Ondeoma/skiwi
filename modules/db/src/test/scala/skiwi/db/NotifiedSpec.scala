@@ -10,8 +10,7 @@ class NotifiedSpec extends DbSuite {
 
   test("通知を作るたびに、受け取る人と通知の行を知らせる（未読にまとめた更新の通知は知らせない）") {
     run {
-      val c = cfg.get
-      Database.migrate(c) *> Database.transactor(c).use { xa =>
+      xaResource.use { xa =>
         for {
           got <- Ref.of[IO, List[Notified]](Nil)
           done <- Ref.of[IO, Int](0)

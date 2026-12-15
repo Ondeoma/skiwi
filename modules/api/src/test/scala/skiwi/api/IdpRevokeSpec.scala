@@ -32,27 +32,22 @@ class IdpRevokeSpec extends DbSuite {
                        changed: Ref[IO, Int],
                        events: IdpUserEvents)
 
-  private val res: Resource[IO, Env] = cfg match {
-    case None => Resource.eval(IO.raiseError[Env](new IllegalStateException("TEST_DATABASE_URL not set")))
-    case Some(c) =>
-      for {
-        _ <- Resource.eval(Database.migrate(c))
-        xa <- Database.transactor(c)
-        changed <- Resource.eval(Ref.of[IO, Int](0))
-      } yield {
-        val store = new Store(xa)
-        val ops = new OpsStore(xa)
-        val sess = new SessionAuth(store, ops, apiCfg)
-        val audit = new Audit(ops)
-        val app =
-          (new ApiRoutes(store, new DocStore(xa), ops, sess, audit).routes <+>
-            new OpsRoutes(ops, sess, audit).routes).orNotFound
-        Env(store, ops, new ScimStore(xa), sess, app, changed, new IdpUserEvents(store, changed.update(_ + 1)))
-      }
+  private val res: Resource[IO, Env] = for {
+    xa <- xaResource
+    changed <- Resource.eval(Ref.of[IO, Int](0))
+  } yield {
+    val store = new Store(xa)
+    val ops = new OpsStore(xa)
+    val sess = new SessionAuth(store, ops, apiCfg)
+    val audit = new Audit(ops)
+    val app =
+      (new ApiRoutes(store, new DocStore(xa), ops, sess, audit).routes <+>
+        new OpsRoutes(ops, sess, audit).routes).orNotFound
+    Env(store, ops, new ScimStore(xa), sess, app, changed, new IdpUserEvents(store, changed.update(_ + 1)))
   }
 
   private val fixture = ResourceSuiteLocalFixture("env", res)
-  override def munitFixtures = if cfg.isDefined then List(fixture) else Nil
+  override def munitFixtures = if dbCfg.isDefined then List(fixture) else Nil
   private def env = fixture()
 
   private final case class Who(sub: String, id: UUID, cookie: String, token: String)

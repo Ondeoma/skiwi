@@ -23,42 +23,37 @@ class McpSpec extends DbSuite {
 
   final case class Env(store: Store, docs: DocStore, app: HttpApp[IO])
 
-  private val res: Resource[IO, Env] = cfg match {
-    case None => Resource.eval(IO.raiseError[Env](new IllegalStateException("TEST_DATABASE_URL not set")))
-    case Some(c) =>
-      for {
-        _ <- Resource.eval(Database.migrate(c))
-        xa <- Database.transactor(c)
-      } yield {
-        val store = new Store(xa)
-        val docs = new DocStore(xa)
-        val ops = new OpsStore(xa)
-        val sess = new SessionAuth(store, ops, apiCfg)
-        val audit = new Audit(ops)
-        val rest = new ApiRoutes(store, docs, ops, sess, audit, IO.unit).routes <+>
-          new OpsRoutes(ops, sess, audit).routes <+>
-          new PageExtraRoutes(store, docs, ops, sess, audit).routes <+>
-          new CommentRoutes(store, new CommentStore(xa), ops, sess, audit, new Mentions(store, ops, sess)).routes <+>
-          new SearchRoutes(store, new SearchStore(xa), sess).routes <+>
-          new DatabaseRoutes(store, new DatabaseStore(xa, DbSuite.box), ops, sess, audit).routes <+>
-          new ContentEditRoutes(
-            store,
-            docs,
-            ops,
-            sess,
-            audit,
-            (id, u) => docs.appendUpdate(id, u)
-          ).routes
-        val routes = rest <+> new McpRoutes(rest, sess, publicUrl).routes
-        val app = cats.data.Kleisli { (req: Request[IO]) =>
-          routes.orNotFound.run(req).recoverWith { case ReadOnlyTokenError => IO.pure(Response[IO](Status.Forbidden)) }
-        }
-        Env(store, docs, app)
-      }
+  private val res: Resource[IO, Env] = for {
+    xa <- xaResource
+  } yield {
+    val store = new Store(xa)
+    val docs = new DocStore(xa)
+    val ops = new OpsStore(xa)
+    val sess = new SessionAuth(store, ops, apiCfg)
+    val audit = new Audit(ops)
+    val rest = new ApiRoutes(store, docs, ops, sess, audit, IO.unit).routes <+>
+      new OpsRoutes(ops, sess, audit).routes <+>
+      new PageExtraRoutes(store, docs, ops, sess, audit).routes <+>
+      new CommentRoutes(store, new CommentStore(xa), ops, sess, audit, new Mentions(store, ops, sess)).routes <+>
+      new SearchRoutes(store, new SearchStore(xa), sess).routes <+>
+      new DatabaseRoutes(store, new DatabaseStore(xa, DbSuite.box), ops, sess, audit).routes <+>
+      new ContentEditRoutes(
+        store,
+        docs,
+        ops,
+        sess,
+        audit,
+        (id, u) => docs.appendUpdate(id, u)
+      ).routes
+    val routes = rest <+> new McpRoutes(rest, sess, publicUrl).routes
+    val app = cats.data.Kleisli { (req: Request[IO]) =>
+      routes.orNotFound.run(req).recoverWith { case ReadOnlyTokenError => IO.pure(Response[IO](Status.Forbidden)) }
+    }
+    Env(store, docs, app)
   }
 
   private val fixture = ResourceSuiteLocalFixture("mcp", res)
-  override def munitFixtures = if cfg.isDefined then List(fixture) else Nil
+  override def munitFixtures = if dbCfg.isDefined then List(fixture) else Nil
   private def env = fixture()
 
   /** ログインして Cookie のセッションを作り、そのセッションで API トークンを発行する。 */

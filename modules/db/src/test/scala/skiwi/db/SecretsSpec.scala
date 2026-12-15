@@ -20,13 +20,6 @@ class SecretsSpec extends DbSuite {
   private val Secret = "skiwi-test-secret-0123456789abcdef"
   private val box = Secrets.box(Secret, Nil)
 
-  private val xaFixture = ResourceSuiteLocalFixture(
-    "xa",
-    cfg.fold(Resource.eval(IO.raiseError[Transactor[IO]](new IllegalStateException("TEST_DATABASE_URL not set"))))(c =>
-      Resource.eval(Database.migrate(c)) *> Database.transactor(c)
-    )
-  )
-  override def munitFixtures = if cfg.isDefined then List(xaFixture) else Nil
   private def xa = xaFixture()
 
   /** 前の skiwi 独自の SecretBox の形（接頭辞なし. base64(iv + 暗号文)、鍵は SHA-256("skiwi-secret-box:" + secret)、文脈を AAD）. */

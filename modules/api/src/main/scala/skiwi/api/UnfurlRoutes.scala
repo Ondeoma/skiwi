@@ -6,6 +6,7 @@ import org.http4s.*
 import org.http4s.circe.CirceEntityCodec.*
 
 import org.http4s.client.Client
+import sbirds.auth.TtlCache
 import sbirds.db.SharedCounter
 
 import java.net.URI
@@ -27,7 +28,7 @@ final case class UnfurlDto(url: String,
  */
 final class UnfurlRoutes(protected val sessions: SessionAuth,
                          http: Client[IO],
-                         cache: Ref[IO, Map[String, (Long, UnfurlDto)]],
+                         cache: TtlCache[String, UnfurlDto],
                          counter: SharedCounter) extends RouteSupport {
 
   val routes: HttpRoutes[IO] = HttpRoutes.of[IO] {
@@ -35,8 +36,6 @@ final class UnfurlRoutes(protected val sessions: SessionAuth,
   }
 
   private val PerMinute = 30
-  private val CacheMax = 2000
-  private val CacheMillis = 3600000L
 
   private def getUnfurl(req: Request[IO]): IO[Response[IO]] =
     authed(req) { s =>
@@ -45,35 +44,25 @@ final class UnfurlRoutes(protected val sessions: SessionAuth,
       ) match {
         case None => err(ErrorCode.UnfurlUrlInvalid)
         case Some(u) =>
-          IO.realTime.map(_.toMillis).flatMap { now =>
-            cache.get.map(_.get(u.toString).filter(_._1 > now - CacheMillis).map(_._2)).flatMap {
-              case Some(hit) => Ok(hit)
-              case None =>
-                perMinute(
-                  counter,
-                  s"unfurl:${s.user.id}",
-                  PerMinute
-                ).ifM(fetchAndCache(u, now), err(ErrorCode.TooManyRequests))
-            }
+          cache.lookup(List(u.toString)).map(_.get(u.toString)).flatMap {
+            case Some(hit) => Ok(hit)
+            case None =>
+              perMinute(
+                counter,
+                s"unfurl:${s.user.id}",
+                PerMinute
+              ).ifM(fetchAndCache(u), err(ErrorCode.TooManyRequests))
           }
       }
     }
 
-  private def fetchAndCache(u: URI, now: Long): IO[Response[IO]] =
+  private def fetchAndCache(u: URI): IO[Response[IO]] =
     fetch(u).flatMap {
       // 取れなかったときも、URL とドメインだけのカードにできるように返す
       case None => Ok(UnfurlDto(u.toString, None, None, None, Option(u.getHost), None))
       case Some((finalUrl, html)) =>
         val d = parseHtml(finalUrl, html).copy(url = u.toString)
-        cache.update(m => trim(m, now).updated(u.toString, now -> d)) *> Ok(d)
-    }
-
-  /** 覚えている数が上限を超えたら、期限の過ぎたものを捨て、それでも多ければ古いものから捨てる */
-  private def trim(m: Map[String, (Long, UnfurlDto)], now: Long): Map[String, (Long, UnfurlDto)] =
-    if m.size < CacheMax then m
-    else {
-      val fresh = m.filter(_._2._1 > now - CacheMillis)
-      if fresh.size < CacheMax then fresh else fresh.toList.sortBy(-_._2._1).take(CacheMax * 3 / 4).toMap
+        cache.putAll(Map(u.toString -> d)) *> Ok(d)
     }
 
   private val MaxBytes = 512 * 1024
@@ -164,4 +153,10 @@ final class UnfurlRoutes(protected val sessions: SessionAuth,
     )
   }
 
+}
+
+object UnfurlRoutes {
+
+  /** 展開の結果を覚えておく所（ノードごと. 1 時間・2000 件まで. 取れなかった URL は覚えない）. */
+  def newCache: IO[TtlCache[String, UnfurlDto]] = TtlCache.create[String, UnfurlDto](1.hour, max = 2000)
 }

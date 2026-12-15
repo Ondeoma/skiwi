@@ -1,22 +1,13 @@
 package skiwi.db
 
-import sbirds.db.*
 import cats.effect.IO
-import munit.CatsEffectSuite
 
-/** DB を使うテストの共通部分。TEST_DATABASE_URL がなければテストを飛ばす。 */
-trait DbSuite extends CatsEffectSuite {
+/** DB を使うテストの共通部分（sbirds.testkit.DbSuite の上に、skiwi のテストで使うものを足す）。TEST_DATABASE_URL がなければテストを飛ばす。 */
+abstract class DbSuite extends sbirds.testkit.DbSuite("skiwi") {
 
-  protected val cfg: Option[DbConfig] = sys.env.get("TEST_DATABASE_URL").map { url =>
-    DbConfig(
-      url,
-      sys.env.getOrElse("TEST_DATABASE_USER", "skiwi"),
-      sys.env.getOrElse("TEST_DATABASE_PASSWORD", "skiwi")
-    )
-  }
-
+  /** DB を使うテストの本体（DB がなければ飛ばす）。 */
   protected def run(body: => IO[Unit]): IO[Unit] =
-    if cfg.isEmpty then IO(assume(false, "TEST_DATABASE_URL not set")) else body
+    if dbCfg.isEmpty then IO(assume(false, "TEST_DATABASE_URL が未設定")) else body
 
   // for内のタプルパターン用（Scala 3 は withFilter を要求する）
   extension [A](io: IO[A]) {

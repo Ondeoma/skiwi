@@ -21,28 +21,23 @@ class TaskSpec extends DbSuite {
 
   final case class Env(store: Store, docs: DocStore, ops: OpsStore, app: HttpApp[IO])
 
-  private val res: Resource[IO, Env] = cfg match {
-    case None => Resource.eval(IO.raiseError[Env](new IllegalStateException("TEST_DATABASE_URL not set")))
-    case Some(c) =>
-      for {
-        _ <- Resource.eval(Database.migrate(c))
-        xa <- Database.transactor(c)
-      } yield {
-        val store = new Store(xa)
-        val ops = new OpsStore(xa)
-        val sess = new SessionAuth(store, ops, apiCfg)
-        val audit = new Audit(ops)
-        val docs = new DocStore(xa)
-        val app =
-          (new ApiRoutes(store, docs, ops, sess, audit).routes <+>
-            new PageExtraRoutes(store, docs, ops, sess, audit).routes <+>
-            new SearchRoutes(store, new SearchStore(xa), sess).routes).orNotFound
-        Env(store, docs, ops, app)
-      }
+  private val res: Resource[IO, Env] = for {
+    xa <- xaResource
+  } yield {
+    val store = new Store(xa)
+    val ops = new OpsStore(xa)
+    val sess = new SessionAuth(store, ops, apiCfg)
+    val audit = new Audit(ops)
+    val docs = new DocStore(xa)
+    val app =
+      (new ApiRoutes(store, docs, ops, sess, audit).routes <+>
+        new PageExtraRoutes(store, docs, ops, sess, audit).routes <+>
+        new SearchRoutes(store, new SearchStore(xa), sess).routes).orNotFound
+    Env(store, docs, ops, app)
   }
 
   private val fixture = ResourceSuiteLocalFixture("tasks", res)
-  override def munitFixtures = if cfg.isDefined then List(fixture) else Nil
+  override def munitFixtures = if dbCfg.isDefined then List(fixture) else Nil
   private def env = fixture()
 
   private def user(name: String): IO[(AuthSession, String)] = {

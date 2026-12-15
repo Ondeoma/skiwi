@@ -31,39 +31,34 @@ class ShareRoutesSpec extends DbSuite {
                        smallUpload: HttpApp[IO],
                        quotaUpload: HttpApp[IO])
 
-  private val res: Resource[IO, Env] = cfg match {
-    case None => Resource.eval(IO.raiseError[Env](new IllegalStateException("TEST_DATABASE_URL not set")))
-    case Some(c) =>
-      for {
-        _ <- Resource.eval(Database.migrate(c))
-        xa <- Database.transactor(c)
-      } yield {
-        val store = new Store(xa)
-        val ops = new OpsStore(xa)
-        val sess = new SessionAuth(store, ops, apiCfg)
-        val docs = new DocStore(xa)
-        val attSt = new AttachmentStore(xa)
-        val attach = new AttachmentRoutes(store, attSt, Some(new MemoryBlobStore), sess)
-        val shares = new ShareStore(xa, DbSuite.box)
-        val audit = new Audit(ops)
-        def share(on: Boolean) =
-          new ShareRoutes(store, shares, docs, attSt, attach, sess, audit, new SharedCounter(xa), on)
-        val api = new ApiRoutes(store, docs, ops, sess, audit, IO.unit, Some(shares))
-        val small = new AttachmentRoutes(store, attSt, Some(new MemoryBlobStore), sess, maxBytes = 1024)
-        val quota = new AttachmentRoutes(store, attSt, Some(new MemoryBlobStore), sess, workspaceQuota = 5)
-        Env(
-          store,
-          docs,
-          (share(true).routes <+> attach.routes <+> api.routes).orNotFound,
-          share(false).routes.orNotFound,
-          (small.routes <+> api.routes).orNotFound,
-          (quota.routes <+> api.routes).orNotFound
-        )
-      }
+  private val res: Resource[IO, Env] = for {
+    xa <- xaResource
+  } yield {
+    val store = new Store(xa)
+    val ops = new OpsStore(xa)
+    val sess = new SessionAuth(store, ops, apiCfg)
+    val docs = new DocStore(xa)
+    val attSt = new AttachmentStore(xa)
+    val attach = new AttachmentRoutes(store, attSt, Some(new MemoryBlobStore), sess)
+    val shares = new ShareStore(xa, DbSuite.box)
+    val audit = new Audit(ops)
+    def share(on: Boolean) =
+      new ShareRoutes(store, shares, docs, attSt, attach, sess, audit, new SharedCounter(xa), on)
+    val api = new ApiRoutes(store, docs, ops, sess, audit, IO.unit, Some(shares))
+    val small = new AttachmentRoutes(store, attSt, Some(new MemoryBlobStore), sess, maxBytes = 1024)
+    val quota = new AttachmentRoutes(store, attSt, Some(new MemoryBlobStore), sess, workspaceQuota = 5)
+    Env(
+      store,
+      docs,
+      (share(true).routes <+> attach.routes <+> api.routes).orNotFound,
+      share(false).routes.orNotFound,
+      (small.routes <+> api.routes).orNotFound,
+      (quota.routes <+> api.routes).orNotFound
+    )
   }
 
   private val fixture = ResourceSuiteLocalFixture("share", res)
-  override def munitFixtures = if cfg.isDefined then List(fixture) else Nil
+  override def munitFixtures = if dbCfg.isDefined then List(fixture) else Nil
   private def env = fixture()
 
   private def user(name: String): IO[(AuthSession, String)] = {

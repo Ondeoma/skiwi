@@ -11,17 +11,7 @@ import java.util.UUID
 /** TEST_DATABASE_URL (例: jdbc:postgresql://localhost:54329/skiwi) が設定されている場合のみ実行。 */
 class StoreSpec extends DbSuite {
 
-  private val storeResource: Resource[IO, Store] = cfg match {
-    case None => Resource.eval(IO.raiseError[Store](new IllegalStateException("TEST_DATABASE_URL not set")))
-    case Some(c) => Resource.eval(Database.migrate(c)) *> Database.transactor(c).map(new Store(_))
-  }
-
-  private val storeFixture = ResourceSuiteLocalFixture("store", storeResource)
-  override def munitFixtures = if cfg.isDefined then List(storeFixture) else Nil
-
-  private def store = storeFixture()
-  private def withDb(body: => IO[Unit])(using munit.Location): IO[Unit] =
-    if cfg.isEmpty then IO(assume(false, "TEST_DATABASE_URL not set")) else body
+  private def store = new Store(xaFixture())
 
   private def newUser(name: String, groups: List[String] = Nil, admin: Boolean = false): IO[AuthSession] = {
     val sub = s"$name-${UUID.randomUUID()}"
@@ -43,13 +33,13 @@ class StoreSpec extends DbSuite {
   }
 
   test("IdP の利用者を先に登録すると共有の候補に出て、ログインしたときに同じ利用者になる") {
-    withDb {
+    run {
       val sub = s"test:${UUID.randomUUID()}"
       val name = s"先に登録${UUID.randomUUID().toString.take(8)}"
       for {
         _ <- store.preRegister(sbirds.auth.IdpUser(sub, name, Some("pre@example.com")))
         _ <- store.preRegister(sbirds.auth.IdpUser(sub, "別の名前", None)) // すでにあれば何もしない
-        found <- Database.transactor(cfg.get).use(xa => new OpsStore(xa).searchDirectory(name))
+        found <- new OpsStore(xaFixture()).searchDirectory(name)
         _ = assertEquals(
           found.map(e => (e.tpe, e.name, e.detail)),
           List((PrincipalType.User, name, Some("pre@example.com")))
@@ -60,7 +50,7 @@ class StoreSpec extends DbSuite {
   }
 
   test("sessions: create, find, expire") {
-    withDb {
+    run {
       for {
         u <- store.upsertUser("sess-" + UUID.randomUUID(), None, "s")
         hash = java.security.MessageDigest.getInstance("SHA-256").digest(UUID.randomUUID().toString.getBytes)
@@ -78,7 +68,7 @@ class StoreSpec extends DbSuite {
   }
 
   test("login state is consumed once") {
-    withDb {
+    run {
       val st = "state-" + UUID.randomUUID()
       for {
         _ <- store.saveLoginState(st, "ver", "non", Instant.now())
@@ -92,7 +82,7 @@ class StoreSpec extends DbSuite {
   }
 
   test("group sync replaces memberships") {
-    withDb {
+    run {
       for {
         u <- store.upsertUser("g-" + UUID.randomUUID(), None, "g")
         _ <- store.syncGroups(u.id, List("a", "b"))
@@ -107,7 +97,7 @@ class StoreSpec extends DbSuite {
   }
 
   test("workspace + page tree + acl end-to-end") {
-    withDb {
+    run {
       val gname = "team-" + UUID.randomUUID()
       for {
         owner <- newUser("owner")
@@ -173,7 +163,7 @@ class StoreSpec extends DbSuite {
   }
 
   test("move: cycle is rejected, move reorders, delete cascades") {
-    withDb {
+    run {
       for {
         owner <- newUser("mover")
         ws <- store.createWorkspace("mv", owner.user.id)
