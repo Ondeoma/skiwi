@@ -1,14 +1,17 @@
 package skiwi.api
 
 import cats.effect.*
+import cats.syntax.all.*
 import org.http4s.*
-import sbirds.auth.Crypto
+import sbirds.auth.{Crypto, McpAccessTokens, McpGrant}
 import sbirds.http.{HttpParts, SessionCookie}
 import skiwi.core.*
 import skiwi.db.{OpsStore, Store}
 import sbirds.shared.AppError
 
+import java.nio.charset.StandardCharsets
 import java.time.Instant
+import java.util.UUID
 import scala.concurrent.duration.*
 
 final case class ApiConfig(
@@ -24,8 +27,11 @@ final case class ApiConfig(
 /** 読み取り専用(read)スコープのAPIトークンで、更新系のリクエストが来た。 */
 val ReadOnlyTokenError: AppError = AppError(ErrorCode.ApiTokenReadOnly)
 
-/** 認証: Cookieセッション、または `Authorization: Bearer <APIトークン>`。 */
-final class SessionAuth(store: Store, ops: OpsStore, cfg: ApiConfig) {
+/**
+ * 認証: Cookieセッション、`Authorization: Bearer <APIトークン>`、または sruru が MCP 用に出したアクセストークン（JWT）。
+ * mcp を渡すと、Claude Code などが OAuth で受け取ったトークンで MCP（とツールが呼ぶ REST）を使える。
+ */
+final class SessionAuth(store: Store, ops: OpsStore, cfg: ApiConfig, mcp: Option[McpAccessTokens] = None) {
 
   private val cookie = new SessionCookie(cfg.cookieName, cfg.cookieSecure, cfg.sessionTtl)
 
@@ -40,6 +46,8 @@ final class SessionAuth(store: Store, ops: OpsStore, cfg: ApiConfig) {
 
   def fromRequest(req: Request[IO]): IO[Option[AuthSession]] =
     HttpParts.bearer(req) match {
+      case Some(jwt) if mcp.isDefined && McpAccessTokens.looksLike(jwt.trim) =>
+        mcp.traverse(_.verify(jwt.trim, Instant.now())).map(_.flatten).flatMap(_.flatTraverse(fromOAuth(_, req)))
       case Some(token) =>
         ops.findToken(Crypto.sha256(token), Instant.now()).flatMap {
           case None => IO.pure(None)
@@ -60,6 +68,18 @@ final class SessionAuth(store: Store, ops: OpsStore, cfg: ApiConfig) {
             store.findSession(hash, Instant.now()).map(_.map((u, gs) => AuthSession(u, gs, isAdmin(u, gs))))
         }
     }
+
+  /**
+   * MCP のアクセストークンの持ち主: sub の利用者（一度 skiwi にログインした人. 無効・IdP で止めた・エージェント専用アカウントは除く）。
+   * API トークンと同じ扱い（管理者の権限なし・:write が無ければ読み取り専用）。トークンの ID はクライアントごとに決まった値（クライアントの ID から作る）。
+   */
+  private def fromOAuth(g: McpGrant, req: Request[IO]): IO[Option[AuthSession]] =
+    store.usableBySub(g.sub).flatMap(_.traverse { (u, gs) =>
+      val ro = !g.canWrite
+      val tid = UUID.nameUUIDFromBytes(("oauth:" + g.clientId).getBytes(StandardCharsets.UTF_8))
+      if ro && !isRead(req) then IO.raiseError(ReadOnlyTokenError)
+      else IO.pure(AuthSession(u, gs, isAdmin = false, AuthVia.Token(tid, ro)))
+    })
 
   /** 別のユーザーとしての権限確認用（メンションの通知先が閲覧できるかなど）。無効なユーザーは None。 */
   def sessionFor(userId: java.util.UUID): IO[Option[AuthSession]] =

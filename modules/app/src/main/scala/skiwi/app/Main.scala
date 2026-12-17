@@ -125,7 +125,12 @@ object Main extends IOApp.Simple {
         ops = new OpsStore(xa, new NoticePush(push).send)
         audit = new Audit(ops)
         oidc <- Resource.eval(cfg.oidc.traverse(OidcClient.create(_, http)))
-        sess = new SessionAuth(store, ops, cfg.api)
+        // MCP の OAuth（sruru が resource を指定されて出した JWT）. リソースの URL は sruru のアプリの「MCP のリソースの URL」と同じ値
+        mcpResource = cfg.publicUrl.stripSuffix("/") + "/mcp"
+        sess = new SessionAuth(store, ops, cfg.api, oidc.map(new sbirds.auth.McpAccessTokens(_, mcpResource)))
+        mcpOAuth = cfg.oidc.map(o =>
+          sbirds.mcp.McpServer.OAuthResource(mcpResource, o.issuer, List("skiwi:read", "skiwi:write"))
+        )
         bus = new PgBus(cfg.db, xa, ErrorCode.BusHandlerFailed, ErrorCode.BusListenerDisconnected)
         cluster = cfg.cluster.map(c => new ClusterManager(c, new ClusterStore(xa)))
         // 定期処理を複数台のうち1ノードだけで動かすリース（ノードの名前は NODE_ID か、ホスト名と乱数）
@@ -309,7 +314,7 @@ object Main extends IOApp.Simple {
                 oauthR.routes <+> backupR.routes <+> hookR.routes <+> dbR.routes <+> collab.routes(wsb) <+>
                 scim.fold(HttpRoutes.empty[IO])(_.routes)
             // MCP（/mcp）。ツールは REST API を同じトークンで内部から呼ぶ
-            val backend = rest <+> new McpRoutes(rest, sess, cfg.publicUrl).routes
+            val backend = rest <+> new McpRoutes(rest, sess, cfg.publicUrl, mcpOAuth).routes
             val all = spaR.fold(backend)(backend <+> _)
             traced(Security.headers(cfg.publicUrl)(errors(Security.bodyLimit(Security.csrf(
               cfg.publicUrl,

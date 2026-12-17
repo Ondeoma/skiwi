@@ -18,11 +18,16 @@ import java.util.UUID
 
 /**
  * MCP（Model Context Protocol）のサーバー。POST /mcp に JSON-RPC を送る（Streamable HTTP。応答は JSON で返し、SSE は使わない）。
- * 認証は API トークン（Authorization: Bearer）だけを受け付ける（Cookie では使えない）。
+ * 認証は API トークンか、sruru が MCP 用に出したアクセストークン（OAuth）を Authorization: Bearer で受け付ける（Cookie では使えない）。
  * 各ツールは REST API（api）をそのトークンで内部から呼ぶので、権限・監査ログは REST API と同じになる。
  * 読み取り専用のトークンでは、変更するツール（readOnly でないもの）を呼ぶ前に断る。
  */
-final class McpRoutes(api: HttpRoutes[IO], sessions: SessionAuth, publicUrl: String) extends Http4sDsl[IO] {
+/** oauth: Claude Code などに OAuth（sruru）で使わせるとき、リソースのメタデータと 401 の場所の知らせを出す. */
+final class McpRoutes(api: HttpRoutes[IO],
+                      sessions: SessionAuth,
+                      publicUrl: String,
+                      oauth: Option[McpServer.OAuthResource] = None)
+  extends Http4sDsl[IO] {
 
   // POST /mcp（JSON-RPC）と GET・DELETE /mcp（405）は sbirds.mcp.McpServer
   lazy val routes: HttpRoutes[IO] = McpServer.routes(host)
@@ -458,7 +463,8 @@ final class McpRoutes(api: HttpRoutes[IO], sessions: SessionAuth, publicUrl: Str
       maxBatch = 50,
       readOnlyDenied = "読み取り専用の API トークンでは変更できません",
       hideDenied = false,
-      parallelReads = 4 // 変更するツールを含まないバッチは 4 件ずつ並行して処理する
+      parallelReads = 4, // 変更するツールを含まないバッチは 4 件ずつ並行して処理する
+      oauth = oauth
     )
     val tools = McpRoutes.this.tools
     // トークンを確かめる（無効なら 401 を返し、クライアントに認証のやり直しを促す）。読み取り専用かは GET として確かめる

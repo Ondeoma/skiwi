@@ -75,6 +75,15 @@ trait UserStore extends TxStore {
               where sub = $sub returning id""".query[UUID].option
       )
 
+  /** IdP の sub の、使える利用者とそのグループ（無効・IdP で止めた・エージェント専用アカウントは除く）。MCP の OAuth のトークンの持ち主を引く。 */
+  def usableBySub(sub: String): IO[Option[(User, List[Group])]] =
+    if AgentAccounts.isAgent(sub) then IO.pure(None)
+    else
+      tx {
+        sql"select id, sub, email, name from app_user where sub = $sub and not disabled and idp_revoked_at is null"
+          .query[User].option.flatMap(_.traverse(u => groupsOfC(u.id).map(u -> _)))
+      }
+
   /** 有効なユーザーとそのグループ（メール送信時の権限確認用）。 */
   def userWithGroups(userId: UUID): IO[Option[(User, List[Group])]] = tx {
     sql"select id, sub, email, name from app_user where id = $userId and not disabled and idp_revoked_at is null"
