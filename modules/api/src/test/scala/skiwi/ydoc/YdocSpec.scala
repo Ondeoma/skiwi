@@ -122,7 +122,7 @@ class YdocSpec extends FunSuite {
     run {
       val md = "# 題\n\n**太字**と*斜体*と`code`と[リンク](https://e.com)\n二行目\n\n- 一\n  - 入れ子\n1. 番号\n\n- [x] 済み\n\n> 引用\n\n" +
         "```js\nconst a = 1\n```\n\n| 名前 | 値 |\n|---|---|\n| a | 1 |\n\n---\n\n![図](https://e.com/a.png)"
-      val blocks = skiwi.api.MarkdownParse.blocks(md)
+      val blocks = sbirds.shared.MarkdownParse.blocks(md, mermaid = true)
       assertEquals(YjsNode.blocks(Seq(YEdit.newDocument(objs(blocks)))), blocks.map(normalize))
     }
   }

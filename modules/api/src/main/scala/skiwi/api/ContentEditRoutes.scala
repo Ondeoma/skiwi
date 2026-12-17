@@ -1,5 +1,7 @@
 package skiwi.api
 
+import sbirds.shared.MarkdownParse
+
 import cats.effect.*
 import cats.syntax.all.*
 import io.circe.{Decoder, Json}
@@ -52,7 +54,7 @@ final class ContentEditRoutes(protected val store: Store,
           case Right(b) if b.mode == ContentEditMode.replace_section && b.heading.forall(_.trim.isEmpty) =>
             err(ErrorCode.ReplaceSectionHeadingRequired)
           case Right(b) =>
-            val newBlocks = MarkdownParse.blocks(b.markdown)
+            val newBlocks = MarkdownParse.blocks(b.markdown, mermaid = true)
             if newBlocks.size > MaxBlocks then err(ErrorCode.TooManyBlocks)
             else edit(s, page, b, newBlocks)
         }
