@@ -25,18 +25,19 @@ class SearchAttachmentSpec extends DbSuite {
 
   private val apiCfg = ApiConfig(adminGroups = Set.empty, cookieSecure = false)
 
-  final case class Env(store: Store, docs: DocStore, blobs: MemoryBlobStore, app: HttpApp[IO])
+  final case class Env(store: Store, docs: DocStore, blobs: MemoryBlobStore, app: HttpApp[IO], ops: OpsStore)
 
   private val res: Resource[IO, Env] = for {
     xa <- xaResource
   } yield {
     val store = new Store(xa)
-    val sess = new SessionAuth(store, new OpsStore(xa), apiCfg)
+    val ops = new OpsStore(xa)
+    val sess = new SessionAuth(store, ops, apiCfg)
     val blobs = new MemoryBlobStore
-    val app =
-      (new SearchRoutes(store, new SearchStore(xa), sess).routes <+>
-        new AttachmentRoutes(store, new AttachmentStore(xa), Some(blobs), sess, maxBytes = 1024).routes).orNotFound
-    Env(store, new DocStore(xa), blobs, app)
+    val rest = new SearchRoutes(store, new SearchStore(xa), sess).routes <+>
+      new AttachmentRoutes(store, new AttachmentStore(xa), Some(blobs), sess, maxBytes = 1024).routes
+    val app = (rest <+> new McpRoutes(rest, sess, "https://skiwi.example.com").routes).orNotFound
+    Env(store, new DocStore(xa), blobs, app, ops)
   }
 
   private val fixture = ResourceSuiteLocalFixture("env", res)
@@ -227,7 +228,7 @@ class SearchAttachmentSpec extends DbSuite {
       for {
         (owner, ot) <- user("owner")
         (viewer, vt) <- user("viewer")
-        (_, st) <- user("stranger")
+        (stranger, st) <- user("stranger")
         ws <- env.store.createWorkspace("添付", owner.user.id)
         p <- env.store.createPage(ws.id, None, Placement.Last, "ページ", None, owner.user.id).map(_.toOption.get)
         _ <- env.store.setPageAcl(
@@ -251,6 +252,36 @@ class SearchAttachmentSpec extends DbSuite {
         cd = dl.headers.get(CIString("Content-Disposition")).get.head.value
         _ = assert(cd.startsWith("inline;") && cd.contains("filename*=UTF-8''%E3%82%B9"), cd)
         _ = assertEquals(dl.headers.get(CIString("X-Content-Type-Options")).map(_.head.value), Some("nosniff"))
+
+        // MCP の get_attachment: 本文の URL でも ID でも、画像を image で返す. 見られない人のトークンでは読めない
+        vtok = "skiwi_" + Crypto.randomToken(32)
+        _ <- env.ops.createToken(viewer.user.id, "mcp", Crypto.sha256(vtok), "read", None)
+        stok = "skiwi_" + Crypto.randomToken(32)
+        _ <- env.ops.createToken(stranger.user.id, "mcp", Crypto.sha256(stok), "read", None)
+        mcp = (tok: String, arg: String) =>
+          env.app.run(
+            Request[IO](Method.POST, Uri.unsafeFromString("/mcp"))
+              .withEntity(Json.obj(
+                "jsonrpc" -> Json.fromString("2.0"),
+                "id" -> Json.fromInt(1),
+                "method" -> Json.fromString("tools/call"),
+                "params" -> Json.obj(
+                  "name" -> Json.fromString("get_attachment"),
+                  "arguments" -> Json.obj("id" -> Json.fromString(arg))
+                )
+              ))
+              .putHeaders(org.http4s.headers.Authorization(Credentials.Token(AuthScheme.Bearer, tok)))
+          ).flatMap(_.as[Json]).map(_.hcursor.downField("result"))
+        r1 <- mcp(vtok, s"https://skiwi.example.com/api/attachments/$id")
+        cs = r1.get[List[Json]]("content").getOrElse(Nil)
+        _ = assertEquals(cs.map(_.hcursor.get[String]("type").getOrElse("")), List("text", "image"), r1.focus)
+        _ = assertEquals(
+          cs(1).hcursor.get[String]("data").toOption,
+          Some(java.util.Base64.getEncoder.encodeToString(png))
+        )
+        _ = assert(cs.head.hcursor.get[String]("text").toOption.exists(_.startsWith("スクリーン ショット.png")))
+        r2 <- mcp(stok, id)
+        _ = assertEquals(r2.get[Boolean]("isError").toOption, Some(true), r2.focus)
 
         // 閲覧者はアップロード不可、無関係ユーザーはダウンロード不可（存在を隠す）
         vu <- upload(vt, p.id, "a.txt", "text/plain", "x".getBytes)

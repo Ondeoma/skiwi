@@ -11,7 +11,7 @@ import io.circe.syntax.*
 import org.http4s.*
 import org.http4s.dsl.Http4sDsl
 import org.http4s.headers.Authorization
-import sbirds.mcp.{McpCaller, McpServer, McpTool}
+import sbirds.mcp.{McpCaller, McpContent, McpServer, McpTool}
 import sbirds.mcp.McpSchema.{bool, int, need, obj, s, str, strs, withArgs}
 
 import java.util.UUID
@@ -161,7 +161,7 @@ final class McpRoutes(api: HttpRoutes[IO],
     },
     Tool(
       "get_page",
-      "ページの情報と本文（Markdown）を読む。データベースのページなら、項目は get_database で読む。",
+      "ページの情報と本文（Markdown）を読む。データベースのページなら、項目は get_database で読む。本文の画像・添付（/api/attachments/… の URL）の中身は get_attachment で読む。",
       schema(List("pageId"), pageIdP),
       readOnly = true
     ) {
@@ -192,6 +192,20 @@ final class McpRoutes(api: HttpRoutes[IO],
               }
           }
         )
+    },
+    McpTool.contents[Caller](
+      "get_attachment",
+      "ページに貼った画像・添付ファイルの中身を読む。画像は見られる形で、文字のファイルは本文で、PDF などはファイルとして返す。大きな画像は縮める。" +
+        "id には添付の ID か、get_page の本文に書かれた URL（/api/attachments/…）を渡す。",
+      schema(List("id"), "id" -> str("添付の ID か、本文に書かれた URL"))
+    ) {
+      (call, a) =>
+        need(a, "id").flatMap(v => McpContent.uuidIn(v).toRight("添付の ID か URL を指定してください")) match {
+          case Left(e) => IO.pure(Left(e))
+          case Right(id) =>
+            val uri = path("api", "attachments", id)
+            call.download(uri).map(_.map(f => McpContent.file(f, s"$base${uri.renderString}")))
+        }
     },
     Tool("get_backlinks", "このページへリンクしているページの一覧。", schema(List("pageId"), pageIdP), readOnly = true) {
       (call, a) =>
@@ -475,6 +489,7 @@ final class McpRoutes(api: HttpRoutes[IO],
     def instructions(s: AuthSession) =
       "skiwi（チーム向けの Wiki）のワークスペース・ページ・コメント・データベースを読み書きするツールです。" +
         "ページは search か list_workspaces → list_pages で探し、get_page で本文を読みます。本文は Markdown で書き換えられます。" +
+        "本文の画像・添付の中身は get_attachment で読みます（URL をそのまま開いても、ログインが要るので読めません）。" +
         "権限はこの API トークンの持ち主と同じで、読み取り専用のトークンでは変更できません。"
   }
 }
