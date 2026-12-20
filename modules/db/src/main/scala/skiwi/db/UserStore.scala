@@ -116,6 +116,6 @@ trait UserStore extends TxStore {
   /** IdP で戻す: IdP で止めた印だけを外す（SCIM・管理者が付けた disabled は変えない）。 */
   def idpRestore(sub: String): IO[Unit] = tx(idp.restore(sub)).void
 
-  /** IdP と照らし合わせる利用者の sub（開発用のログイン・エージェント専用アカウントは除く. 止めた人も含める）。 */
-  def oidcSubs: IO[List[String]] = tx(idp.subs(List(IdpRevokeSql.DevPrefix, AgentAccounts.Prefix)))
+  /** IdP と照らし合わせる利用者の sub（開発用のログイン・エージェント専用アカウント・取り込みで作った人は除く. 止めた人も含める）。 */
+  def oidcSubs: IO[List[String]] = tx(idp.subs(List(IdpRevokeSql.DevPrefix, AgentAccounts.Prefix, ImportPeople.Prefix)))
 }

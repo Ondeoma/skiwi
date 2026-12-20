@@ -39,11 +39,10 @@ class McpSpec extends DbSuite {
       new DatabaseRoutes(store, new DatabaseStore(xa, DbSuite.box), ops, sess, audit).routes <+>
       new ContentEditRoutes(
         store,
-        docs,
         ops,
         sess,
         audit,
-        (id, u) => docs.appendUpdate(id, u)
+        new ContentWriter(docs, (id, u) => docs.appendUpdate(id, u))
       ).routes
     val routes = rest <+> new McpRoutes(rest, sess, publicUrl).routes
     val app = cats.data.Kleisli { (req: Request[IO]) =>

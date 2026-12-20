@@ -18,7 +18,7 @@ import doobie.implicits.*
 import skiwi.db.{
   AccessRequestStore, AttachmentStore, DocStore, OpsStore, CommentStore, ScimStore, SearchStore,
   ShareStore, Store, WebhookStore, DatabaseStore, AutomationStore, InboundStore, BackupStore, IntegrationStore,
-  Secrets
+  Secrets, ImportStore
 }
 import skiwi.notify.Notifier
 import sbirds.mail.{SmtpConfig, SmtpMailer}
@@ -222,6 +222,8 @@ object Main extends IOApp.Simple {
         opsR = new OpsRoutes(ops, sess, audit)
         trash = new TrashRoutes(store, sess, audit, blobs, cfg.trashRetentionDays.days, collab.accessChanged)
         extra = new PageExtraRoutes(store, docs, ops, sess, audit, Some(autos))
+        writer = new ContentWriter(docs, collab.injectUpdate)
+        importR = new ImportRoutes(store, new ImportStore(xa), writer, sess, audit, collab.accessChanged)
         cssR = new CssRoutes(store, sess, audit)
         copyR =
           new PageCopyRoutes(store, attachSt, blobs, new AccessRequestStore(xa), ops, sess, audit, collab.accessChanged)
@@ -307,7 +309,7 @@ object Main extends IOApp.Simple {
                   cfg.devLogin
                 ).routes <+> api.routes <+> opsR.routes <+>
                 RumRoutes.routes <+> new PushRoutes(pushSt, push, sess).routes <+>
-                search.routes <+> new ContentEditRoutes(store, docs, ops, sess, audit, collab.injectUpdate).routes <+>
+                search.routes <+> new ContentEditRoutes(store, ops, sess, audit, writer).routes <+> importR.routes <+>
                 attach.routes <+> shareR.routes <+> trash.routes <+> extra.routes <+> commentR.routes <+>
                 cssR.routes <+> copyR.routes <+> bulkR.routes <+> lockR.routes <+> autoR.routes <+> inboundR.routes <+>
                 formR.routes <+> unfurlR.routes <+> integR.routes <+> new AvatarRoutes(ops, sess).routes <+>

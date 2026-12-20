@@ -67,6 +67,9 @@ enum ErrorCode(val code: String, val status: Int, val message: String) extends s
   case TooManyBlocks extends ErrorCode("SKIWI-2023", 413, "ブロックが多すぎます")
   case WorkspaceHasUneditablePages
     extends ErrorCode("SKIWI-2024", 403, "編集できないページがあるため、ワークスペースを削除できません（システム管理者に依頼してください）")
+  case ImportRefInvalid extends ErrorCode("SKIWI-2025", 400, "ref は 1〜200 文字にしてください")
+  case ImportParentNotImported extends ErrorCode("SKIWI-2026", 409, "親のページ（parentRef）がまだ取り込まれていません。親を先に取り込んでください")
+  case ImportPageNotFound extends ErrorCode("SKIWI-2027", 404, "この ref のページは取り込まれていません")
   case CommentNotFound extends ErrorCode("SKIWI-3001", 404, "コメントが見つかりません")
   case CommentBodyLength extends ErrorCode("SKIWI-3002", 400, "本文は1〜10000文字にしてください")
   case CommentAnchorInvalid extends ErrorCode("SKIWI-3003", 400, "コメントの位置が正しくありません")
