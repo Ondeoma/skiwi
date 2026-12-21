@@ -152,6 +152,19 @@ def clearFilters(s: State): Unit = {
   runSearch(s)
 }
 
+/** 検索をやめてツリーに戻る（語と絞り込みを消す） */
+def closeSearch(s: State): Unit = {
+  s.fLabel := ""
+  s.fDays := 0
+  s.fMine := false
+  s.fStatus := ""
+  s.fOwnerMe := false
+  s.filterOpen := false
+  clearSearch(s)
+}
+
+def searchClass(s: State): String = if (s.results.v.isDefined) "search active" else "search"
+
 def onSearchKey(s: State, e: dom.Event): Unit = if (e.asInstanceOf[dom.KeyboardEvent].key == "Escape") clearSearch(s)
 
 def wsName(id: String): String = Store.workspaces.v.find(_.id == id).map(_.name).getOrElse("")
@@ -331,7 +344,7 @@ def favItemClass(p: Page): String = if (WsRoute.isActive(pageHref(p))) "fav-item
           <NotificationBell />
           <button class="icon-btn" :title='s"クイック切り替え（$paletteKey）"' data-testid="open-palette" @click="WsCommand.openPalette()">⌘<span class="tl">{{ paletteKey }}</span></button>
         </div>
-        <div class="search">
+        <div :class="searchClass(s)" role="search" data-testid="search-area">
           <div class="search-row">
             <input ref="s.searchInput" v-model="s.query" type="search" placeholder="🔍 検索（ページ・ワークスペース）" data-testid="search" @input="onSearch(s)" @keydown="onSearchKey(s, event)">
             <button :class="filterBtnClass(s)" title="絞り込み（ラベル・更新日・作成者）" data-testid="filter-toggle" @click="s.filterOpen := !s.filterOpen.v">
@@ -368,6 +381,10 @@ def favItemClass(p: Page): String = if (WsRoute.isActive(pageHref(p))) "fav-item
             <button role="radio" :aria-checked='(scope.v == "all").toString' :class='scopeClass("all")' data-testid="scope-all" @click='scope := "all"'>すべて</button>
           </div>
         </div>
+        <div v-if="s.results.v.isDefined" class="results-head">
+          <span>🔍 検索結果 <span class="muted">{{ resultCountLabel(s) }}</span></span>
+          <button class="results-close" title="検索をやめてページの一覧に戻る（Esc）" data-testid="search-close" @click="closeSearch(s)">✕ 閉じる</button>
+        </div>
         <nav v-if="s.results.v.isDefined" class="results" data-testid="results">
           <template v-if="s.wsHits.v.nonEmpty">
             <p class="muted small head">ワークスペース</p>
@@ -376,7 +393,6 @@ def favItemClass(p: Page): String = if (WsRoute.isActive(pageHref(p))) "fav-item
             </a>
             <p class="muted small head">ページ</p>
           </template>
-          <p class="muted small">{{ resultCountLabel(s) }}</p>
           <a v-for="r in s.results.v.getOrElse(Nil)" :key="r.page.id" :href="pageHref(r.page)" :class='if (r.fuzzy) "result fuzzy" else "result"'
              @click="Nav.link(event, pageHref(r.page))">
             <div class="r-title">
@@ -472,9 +488,14 @@ def favItemClass(p: Page): String = if (WsRoute.isActive(pageHref(p))) "fav-item
 .side-foot { padding: .6rem; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: .45rem; }
 .new-page { width: 100%; }
 .main { flex: 1; overflow: auto; }
-.search { padding: 0 .6rem .5rem; }
+.search { margin: 0 .5rem .55rem; padding: .45rem; border: 1px solid var(--line); border-radius: 9px; background: color-mix(in srgb, var(--hover) 60%, transparent); }
+.search.active { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); }
+.results-head { display: flex; align-items: center; justify-content: space-between; gap: .4rem; margin: 0 .6rem; padding: .15rem .1rem .35rem; border-bottom: 1px solid var(--line); font-size: .8rem; font-weight: 600; }
+.results-head .muted { font-weight: 400; margin-left: .2rem; }
+.results-close { border: none; padding: 1px 6px; border-radius: 5px; font-size: .75rem; color: var(--muted); white-space: nowrap; }
+.results-close:hover { background: var(--hover); color: var(--fg); }
 .search-row input { width: 100%; padding: .3rem .6rem; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); }
-.results { flex: 1; overflow: auto; padding: 0 .6rem; }
+.results { flex: 1; overflow: auto; padding: .3rem .6rem 0; }
 .result { display: block; padding: .4rem .5rem; border-radius: 6px; color: inherit; text-decoration: none; }
 .result:hover { background: var(--hover); }
 .r-title { font-weight: 600; font-size: .92em; }
