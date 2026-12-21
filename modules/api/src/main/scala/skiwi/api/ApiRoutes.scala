@@ -67,8 +67,9 @@ final class ApiRoutes(protected val store: Store,
       val q = req.uri.query.params.getOrElse("q", "").trim.take(100)
       if q.isEmpty then Ok(List.empty[DirectoryDto])
       else
-        // IdP にいて、まだ skiwi にログインしたことのない人も候補に出す（先に登録して、ほかのユーザーと同じに扱う）
-        idp.preload(q)(store.preRegister) *>
+        // IdP にいて、まだ skiwi にログインしたことのない人・まだメンバーのだれもログインしていないグループも候補に出す
+        // （先に登録して、ほかと同じに扱う. 問い合わせは並べて行う）
+        (idp.preload(q)(store.preRegister), idp.preloadGroups(q)(store.preRegisterGroups)).parTupled *>
           ops.searchDirectory(q).flatMap(es => Ok(es.map(e => DirectoryDto(e.tpe, e.id, e.name, e.detail))))
     }
 

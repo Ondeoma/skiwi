@@ -7,7 +7,9 @@ import io.circe.syntax.*
 import org.http4s.*
 import org.http4s.circe.CirceEntityCodec.*
 import org.http4s.implicits.*
-import sbirds.auth.Crypto
+import org.http4s.client.Client
+import org.http4s.dsl.io.*
+import sbirds.auth.{Crypto, IdpDirectory, OidcConfig}
 import skiwi.db.*
 
 import java.time.Instant
@@ -24,8 +26,19 @@ class ApiRoutesSpec extends DbSuite {
     val store = new Store(xa)
     val ops = new OpsStore(xa)
     val sess = new SessionAuth(store, ops, apiCfg)
-    (store, new ApiRoutes(store, new DocStore(xa), ops, sess, new Audit(ops)).routes.orNotFound)
+    (store, new ApiRoutes(store, new DocStore(xa), ops, sess, new Audit(ops), idp = fakeIdp).routes.orNotFound)
   }
+
+  /** sruru の directory の代わり: グループは「sruruだけ-」で始まる q に、その名前のグループを 1 つ返す（利用者はいない） */
+  private val fakeIdp = new IdpDirectory(
+    Client.fromHttpApp(HttpRoutes.of[IO] {
+      case req @ GET -> Root / "api" / "directory" / "groups" =>
+        val q = req.params.getOrElse("q", "")
+        Ok(Json.obj("groups" -> (if q.startsWith("sruruだけ-") then List(Json.obj("name" -> q.asJson)) else Nil).asJson))
+      case GET -> Root / "api" / "directory" / "users" => Ok(Json.obj("users" -> Json.arr()))
+    }.orNotFound),
+    Some(OidcConfig("https://idp.example", "skiwi", "secret", "https://skiwi.example/auth/callback"))
+  )
 
   private val fixture = ResourceSuiteLocalFixture("api", res)
   override def munitFixtures = if dbCfg.isDefined then List(fixture) else Nil
@@ -54,6 +67,26 @@ class ApiRoutesSpec extends DbSuite {
   }
 
   private def id(j: Json) = UUID.fromString(j.hcursor.get[String]("id").toOption.get)
+
+  test("共有の相手の候補: sruru にだけあるグループ（まだメンバーがログインしていない）も出て、ログインすると同じグループになる") {
+    val name = s"sruruだけ-${UUID.randomUUID().toString.take(6)}"
+    run(for {
+      store <- IO(fixture()._1)
+      t <- login("候補を探す人")
+      (st, j) <- call(Some(t), Method.GET, s"/api/directory?q=${java.net.URLEncoder.encode(name, "UTF-8")}")
+      _ = assertEquals(st, Status.Ok)
+      hit = j.asArray.get.find(e => e.hcursor.get[String]("principalType").contains("group"))
+      _ = assertEquals(hit.flatMap(_.hcursor.get[String]("name").toOption), Some(name))
+      gid = hit.flatMap(_.hcursor.get[String]("id").toOption).get
+      // 2 回目も同じ行（重ねて作らない）
+      (_, j2) <- call(Some(t), Method.GET, s"/api/directory?q=${java.net.URLEncoder.encode(name, "UTF-8")}")
+      _ = assertEquals(j2.asArray.get.flatMap(_.hcursor.get[String]("id").toOption).toList, List(gid))
+      // メンバーがログインすると、同じグループに所属が付く
+      u <- store.upsertUser(s"member-${UUID.randomUUID()}", None, "メンバー")
+      _ <- store.syncGroups(u.id, List(name))
+      gs <- store.userWithGroups(u.id).map(_.toList.flatMap(_._2))
+    } yield assertEquals(gs.map(_.id.toString), List(gid)))
+  }
 
   test("unauthenticated requests get 401") {
     run(call(None, Method.GET, "/api/me").map((st, _) => assertEquals(st, Status.Unauthorized)))

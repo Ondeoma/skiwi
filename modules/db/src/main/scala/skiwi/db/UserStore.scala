@@ -42,6 +42,17 @@ trait UserStore extends TxStore {
   ).void
 
   /**
+   * まだメンバーのだれもログインしていない IdP のグループを、共有の相手として選べるよう先に登録する（すでにあれば何もしない）.
+   * external_id はログイン時の groups クレームの名前と同じなので、メンバーがログインすると同じ行に所属が付く.
+   */
+  def preRegisterGroups(names: List[String]): IO[Unit] = {
+    val ns = names.map(_.trim).filter(_.nonEmpty).distinct.toArray
+    if ns.isEmpty then IO.unit
+    else tx(sql"""insert into user_group (external_id, name) select g, g from unnest($ns::text[]) g
+                  on conflict (external_id) do nothing""".update.run).void
+  }
+
+  /**
    * ログイン時・IdP からの利用者の変更の知らせで、IdPのgroupsクレームでメンバーシップを置き換える（SCIM導入後はSCIMを正とする）。
    * 所属が変わったかを返す（変わったときは、呼び出し側で同時編集の権限を確かめ直す）。
    */
