@@ -21,6 +21,7 @@ import { Chart } from './Chart'
 import { CodeBlock } from './CodeBlock'
 import { Panel } from './Panel'
 import { Toc } from './Toc'
+import { ChildPages } from './ChildPages'
 import { PageLink } from './PageLink'
 import { Whiteboard, type WhiteboardOptions } from './Whiteboard'
 import { Mention } from './Mention'
@@ -54,12 +55,16 @@ export interface EditorDeps {
   getEditor: () => Editor | undefined
   /** 添付ファイルとしてアップロードしてURLを返す（ホワイトボードの画像用） */
   uploadFile: (file: File) => Promise<string>
+  /** 開いているページ */
+  pageId: string
 }
 
 /** 本文の表示に必要なブロック定義（共同編集・入力補助を含まない）。版のプレビューでも使う。 */
 export function contentExtensions(
   onMathClick?: (kind: 'block' | 'inline') => (node: PMNode, pos: number) => void,
   whiteboard?: Partial<WhiteboardOptions>,
+  /** 本文を出しているページ（子ページの一覧の親） */
+  pageId?: string | null,
 ): AnyExtension[] {
   return [
     StarterKit.configure({
@@ -183,6 +188,7 @@ export function contentExtensions(
     Chart,
     Panel,
     Toc,
+    ChildPages.configure({ pageId: pageId ?? null }),
     PageLink,
     Whiteboard.configure(whiteboard ?? {}),
     Mention,
@@ -218,7 +224,7 @@ export function buildExtensions(d: EditorDeps): AnyExtension[] {
       awareness: d.provider.awareness as unknown as WhiteboardOptions['awareness'],
       user: d.user,
       uploadFile: d.uploadFile,
-    }),
+    }, d.pageId),
     Placeholder.configure({
       includeChildren: true, // 開閉ブロックのタイトル欄にも出す（表示はCSSで場所を限定）
       placeholder: ({ node }) =>

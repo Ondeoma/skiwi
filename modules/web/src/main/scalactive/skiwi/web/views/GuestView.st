@@ -132,7 +132,7 @@ def loadPage(s: State, props: Props, id: String): Unit = {
       s.bottomHtml := r.bottom.getOrElse(Nil)
       s.css.v.foreach(_.set(r.styles.getOrElse(Nil), Some(props.token)))
       JsModule.load("editor").foreach { m =>
-        showContent(s, m, GuestApi.toJs(r.content))
+        showContent(s, m, GuestApi.toJs(r.content), r.page.id)
       }
       dom.window.scrollTo(0, 0)
       s.loading := false
@@ -147,12 +147,12 @@ def loadPage(s: State, props: Props, id: String): Unit = {
 }
 
 /** 本文を表示する（表示する場所が作り直されていたら、描き直す） */
-def showContent(s: State, m: js.Dynamic, content: js.Any): Unit = s.area.get.foreach { el =>
+def showContent(s: State, m: js.Dynamic, content: js.Any, pageId: String): Unit = s.area.get.foreach { el =>
   s.doc.v match {
-    case Some((cur, h)) if cur eq el => h.setContent(content)
+    case Some((cur, h)) if cur eq el => h.setContent(content, pageId)
     case old =>
       old.foreach(_._2.destroy())
-      s.doc := Some((el, m.renderStatic(el, content, js.Dynamic.literal(testid = "guest-content", selectAll = true))))
+      s.doc := Some((el, m.renderStatic(el, content, js.Dynamic.literal(testid = "guest-content", selectAll = true, pageId = pageId))))
   }
 }
 

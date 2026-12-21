@@ -109,7 +109,7 @@ object Markdown {
           s"[${escapeText(t)}](${str(n.attr("url"))})"
         case "databaseBlock" => "（📊 データベース）"
         case "smohuaForm" => "（📋 フォームの回答）"
-        case "toc" => ""
+        case "toc" | "childPages" => ""
         case "whiteboard" => boardOf(n.o("attrs").flatMap(_.asObject).getOrElse(JsonObject.empty))
         case "syncedRef" => s"[🔗 同期ブロック](${pageLinkHref(n)})"
         case "bulletList" => n.content.map(li => "- " + indent(block(li.withType("listBody")), "  ")).mkString("\n")

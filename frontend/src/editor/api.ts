@@ -147,6 +147,7 @@ export function create(el: HTMLElement, opts: CreateOptions): EditorHandle {
       uploadMany,
       getEditor: () => editor,
       uploadFile: async (f) => (await uploadAttachment(opts.pageId, f)).url,
+      pageId: opts.pageId,
     }),
   })
 
@@ -432,15 +433,20 @@ export function create(el: HTMLElement, opts: CreateOptions): EditorHandle {
  * opts.testid: 表示の外枠の data-testid（例: guest-content）/ opts.class: 外枠のクラス（例: 'editor-area readonly'）
  * opts.selectAll: ⌘A で本文だけを選ぶ（ゲスト向けのページなど、本文が主役の画面）
  */
-export function renderStatic(el: HTMLElement, content: unknown, opts: { testid?: string; class?: string; selectAll?: boolean } = {}) {
+export function renderStatic(el: HTMLElement, content: unknown, opts: { testid?: string; class?: string; selectAll?: boolean; pageId?: string | null } = {}) {
   const box = h('div', { 'data-testid': opts.testid, class: opts.class })
   el.append(box)
   const asContent = (c: unknown) => (c && typeof c === 'object' ? (c as JSONContent) : '')
-  const editor = new Editor({ element: box, editable: false, extensions: contentExtensions(), content: asContent(content) })
+  const editor = new Editor({ element: box, editable: false, extensions: contentExtensions(undefined, undefined, opts.pageId ?? null), content: asContent(content) })
   const offSelectAll = opts.selectAll ? selectArticleOnModA(() => editor.view.dom) : () => {}
   return {
     editor,
-    setContent(json: unknown) { if (!editor.isDestroyed) editor.commands.setContent(asContent(json)) },
+    /** pageId: 別のページの本文に替えるとき（子ページの一覧の親を合わせる） */
+    setContent(json: unknown, pageId?: string | null) {
+      if (editor.isDestroyed) return
+      if (pageId !== undefined) (editor.storage as unknown as { childPages: { pageId: string | null } }).childPages.pageId = pageId
+      editor.commands.setContent(asContent(json))
+    },
     destroy() { offSelectAll(); editor.destroy(); box.remove() },
   }
 }

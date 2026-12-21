@@ -90,6 +90,8 @@ export function slashItems(ctx: SlashContext): SlashItem[] {
       } },
     { title: '目次', description: '見出しから自動で作る目次', icon: '☰', keywords: ['toc', 'contents', 'index', 'もくじ'],
       run: (e, r) => chain(e, r).insertToc().run() },
+    { title: '子ページの一覧', description: 'このページの子ページを自動で並べる', icon: '⊟', keywords: ['children', 'child', 'subpages', 'pages', 'こぺーじ', 'いちらん', 'したのぺーじ'],
+      run: (e, r) => chain(e, r).insertChildPages().run() },
     { title: 'ページへのリンク', description: 'skiwi 内のページへのリンク（タイトルを自動表示）', icon: '↗', keywords: ['link', 'page', 'mention', 'りんく', 'ぺーじ', 'さんしょう'],
       run: async (e, r) => {
         chain(e, r).run()

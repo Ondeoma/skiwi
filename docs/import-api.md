@@ -80,6 +80,7 @@ Markdown（見出し・段落・箇条書き・番号付き・ToDo・引用・�
 | `[文字](attachment:ファイル名)` | そのページの添付へのリンク |
 | `[[file:ファイル名]]` | 添付のファイルのブロック |
 | `[[toc]]`・`[[toc 2]]` | 目次（数字は見出しの深さ。既定 3） |
+| `[[children]]`・`[[children 2]]` | 子ページの一覧（数字は何階層下まで出すか。既定 1、最大 3。Confluence の children マクロの移し先） |
 | `:::info 題名` 〜 `:::` | 情報パネル（`info`・`note`・`tip`・`success`・`warning`・`error`。題名は省ける） |
 | `:::panel 色 アイコン` 〜 `:::` | 色（gray・brown・orange・yellow・green・blue・purple・pink・red）とアイコンを選んだパネル |
 | `:::details 題名` 〜 `:::` | 開閉ブロック（`:::expand` も） |

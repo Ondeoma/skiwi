@@ -428,6 +428,13 @@ class ImportMarkdownSpec extends munit.FunSuite {
     assertEquals(un, Nil)
   }
 
+  test("子ページの一覧: [[children]] は直下だけ、数字は階層（3 まで）") {
+    val (j1, _) = json("[[children]]")
+    assert(j1.contains("\"type\":\"childPages\"") && j1.contains("\"depth\":1"), j1)
+    val (j2, _) = json("[[children 5]]")
+    assert(j2.contains("\"depth\":3"), j2)
+  }
+
   test("閉じ忘れは最後までを中身にする・空のパネルにも段落を入れる") {
     val (j, _) = json(":::info\n\n")
     assert(j.contains("\"type\":\"panel\"") && j.contains("\"type\":\"paragraph\""), j)

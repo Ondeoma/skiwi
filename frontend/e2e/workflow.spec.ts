@@ -220,3 +220,24 @@ test('ページツリー: 最初は閉じていて、すべて開く・閉じる
   await expect(row('開閉の孫')).toBeVisible()
   await page.context().close()
 })
+
+test('子ページの一覧: 子ページを並べ、階層を選べて、子ページの追加がすぐに映る', async ({ browser }) => {
+  const ws = await api(owner, 'POST', '/api/workspaces', { name: '子ページの一覧の確認' })
+  const root = await api(owner, 'POST', `/api/workspaces/${ws.id}/pages`, { title: '一覧の親' })
+  const b = await api(owner, 'POST', `/api/workspaces/${ws.id}/pages`, { title: '一覧の子B', parentId: root.id })
+  await api(owner, 'POST', `/api/workspaces/${ws.id}/pages`, { title: '一覧の孫', parentId: b.id })
+  const page = await open(browser, owner, `/w/${ws.id}/p/${root.id}?edit=1`)
+  await editorRun(page, `editor.chain().focus().insertChildPages().run()`)
+  const items = page.getByTestId('child-page')
+  await expect(items).toHaveText(['📄一覧の子B'])
+  await page.getByTestId('child-pages-depth').selectOption('2')
+  await expect(items).toHaveText(['📄一覧の子B', '📄一覧の孫'])
+  await api(owner, 'POST', `/api/workspaces/${ws.id}/pages`, { title: '一覧の子C', parentId: root.id })
+  await page.evaluate(() => (window as any).__skiwiHost.reloadPages())
+  await expect(items).toHaveText(['📄一覧の子B', '📄一覧の孫', '📄一覧の子C'])
+  // リンクで子ページを開ける
+  await items.filter({ hasText: '一覧の孫' }).click()
+  await expect(page.locator('#page-title')).toHaveValue('一覧の孫')
+  await page.context().close()
+})
+

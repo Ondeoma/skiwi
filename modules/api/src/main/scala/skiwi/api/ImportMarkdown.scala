@@ -23,6 +23,7 @@ import scala.util.matching.Regex
  *  - `:::panel 色 アイコン`: 色（gray・brown・orange・yellow・green・blue・purple・pink・red）とアイコンを選んだパネル.
  *  - `:::details 題名`（`:::expand` も）: 開閉ブロック.
  *  - `[[toc]]`・`[[toc 2]]`: 目次（数字は見出しの深さ. 既定 3）.
+ *  - `[[children]]`・`[[children 2]]`: 子ページの一覧（数字は何階層下まで出すか. 既定 1. 最大 3）.
  *  - `[[file:ファイル名]]`: 添付のファイルのブロック.
  *  - `[[table:名前]]`: 次の表に名前を付ける（グラフの table: で指す）.
  *  - `:::chart 種類 題名` 〜 `:::`: グラフ（ChartSyntax）. 中に表を書けば、その表をデータにする.
@@ -51,6 +52,7 @@ object ImportMarkdown {
   private val Open = """^ {0,3}:::\s*([A-Za-z]+)\s*(.*)$""".r
   private val Close = """^ {0,3}:::\s*$""".r
   private val TocLine = """^\s*\[\[toc(?:\s+([1-6]))?\]\]\s*$""".r
+  private val ChildrenLine = """^\s*\[\[children(?:\s+([1-9]))?\]\]\s*$""".r
   private val FileLine = """^\s*\[\[file:([^\]]+)\]\]\s*$""".r
   private val TableAnchor = """^\s*\[\[table:([A-Za-z0-9_.:-]{1,100})\]\]\s*$""".r
   private val RefLink = """(!?)\[([^\]]*)\]\((page|attachment):([^)\s]+)\)""".r
@@ -180,6 +182,13 @@ object ImportMarkdown {
               out += Json.obj(
                 "type" -> "toc".asJson,
                 "attrs" -> Json.obj("maxLevel" -> Option(level).fold(3)(_.toInt).asJson)
+              )
+              i += 1
+            case ChildrenLine(depth) =>
+              flush()
+              out += Json.obj(
+                "type" -> "childPages".asJson,
+                "attrs" -> Json.obj("depth" -> Option(depth).fold(1)(d => math.min(3, d.toInt)).asJson)
               )
               i += 1
             case FileLine(raw) =>

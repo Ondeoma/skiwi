@@ -76,7 +76,7 @@ final class MarkdownExport(url: String => String, whiteboard: JsonObject => Stri
         s"[${escape(Option(str(a, "title")).filter(_.nonEmpty).getOrElse(str(a, "url")))}](${str(a, "url")})"
       case "databaseBlock" => "（📊 データベース）"
       case "smohuaForm" => "（📋 フォームの回答）"
-      case "toc" => ""
+      case "toc" | "childPages" => ""
       case "whiteboard" => whiteboard(a)
       case "syncedRef" => s"[🔗 同期ブロック](${url(s"/w/${str(a, "workspaceId")}/p/${str(a, "pageId")}")})"
       case "bulletList" => kids(n).map(li => "- " + indent(listBody(li), "  ")).mkString("\n")
