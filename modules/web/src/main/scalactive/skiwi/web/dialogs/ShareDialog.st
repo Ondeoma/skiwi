@@ -32,8 +32,8 @@ case class State(loading: RV[Boolean] = RV(true),
                  inherit: RV[Boolean] = RV(true),
                  defaultRole: RV[String] = RV(""),
                  entries: RV[List[Entry]] = RV(Nil),
-                 // 新しく共有した相手にメールで知らせるか（画面の中の通知は、外しても届く）
-                 notifyByMail: RV[Boolean] = RV(true),
+                 // 新しく共有した相手にメールで知らせるか（既定は知らせない. 画面の中の通知は、外しても届く）
+                 notifyByMail: RV[Boolean] = RV(false),
                  query: RV[String] = RV(""),
                  found: RV[List[DirectoryEntry]] = RV(Nil),
                  search: DebouncedFn[() => Unit] = useDebounce[() => Unit](250)(_()),
