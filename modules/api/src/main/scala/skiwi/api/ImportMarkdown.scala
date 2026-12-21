@@ -24,6 +24,8 @@ import scala.util.matching.Regex
  *  - `:::details 題名`（`:::expand` も）: 開閉ブロック.
  *  - `[[toc]]`・`[[toc 2]]`: 目次（数字は見出しの深さ. 既定 3）.
  *  - `[[file:ファイル名]]`: 添付のファイルのブロック.
+ *  - `[[table:名前]]`: 次の表に名前を付ける（グラフの table: で指す）.
+ *  - `:::chart 種類 題名` 〜 `:::`: グラフ（ChartSyntax）. 中に表を書けば、その表をデータにする.
  */
 object ImportMarkdown {
 
@@ -50,11 +52,12 @@ object ImportMarkdown {
   private val Close = """^ {0,3}:::\s*$""".r
   private val TocLine = """^\s*\[\[toc(?:\s+([1-6]))?\]\]\s*$""".r
   private val FileLine = """^\s*\[\[file:([^\]]+)\]\]\s*$""".r
+  private val TableAnchor = """^\s*\[\[table:([A-Za-z0-9_.:-]{1,100})\]\]\s*$""".r
   private val RefLink = """(!?)\[([^\]]*)\]\((page|attachment):([^)\s]+)\)""".r
 
   private def isContainer(name: String): Boolean = {
     val n = name.toLowerCase
-    n == "details" || n == "expand" || n == "panel" || PanelKinds.contains(n)
+    n == "details" || n == "expand" || n == "panel" || n == "chart" || PanelKinds.contains(n)
   }
 
   /** 本文が参照しているページの ref（取り込み済みかを調べるのに使う）. */
@@ -130,8 +133,15 @@ object ImportMarkdown {
   private def parse(lines: Vector[String], refs: Refs, unresolved: mutable.Set[String]): Vector[Json] = {
     val out = Vector.newBuilder[Json]
     val buf = mutable.ArrayBuffer.empty[String]
+    // [[table:名前]] の後の、名前を付ける表
+    var anchor: Option[String] = None
     def flush(): Unit = if buf.nonEmpty then {
-      out ++= MarkdownParse.blocks(buf.mkString("\n"), mermaid = true)
+      val bs = MarkdownParse.blocks(buf.mkString("\n"), mermaid = true)
+      out ++= anchor.fold(bs) { id =>
+        val (named, done) = ChartSyntax.nameTable(bs, id)
+        if done then anchor = None
+        named
+      }
       buf.clear()
     }
     var fence: Option[String] = None
@@ -148,6 +158,16 @@ object ImportMarkdown {
             case Fence(f) =>
               buf += l
               fence = Some(f)
+              i += 1
+            case Open(name, args) if name.equalsIgnoreCase("chart") =>
+              flush()
+              val end = closing(lines, i + 1)
+              val (opts, body) = ChartSyntax.options(lines.slice(i + 1, end))
+              out ++= ChartSyntax.blocks(args.trim, opts, parse(body, refs, unresolved), body)
+              i = end + 1
+            case TableAnchor(name) =>
+              flush()
+              anchor = Some(name)
               i += 1
             case Open(name, args) if isContainer(name) =>
               flush()

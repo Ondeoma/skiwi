@@ -131,6 +131,8 @@ export function slashItems(ctx: SlashContext): SlashItem[] {
       run: async (e, r) => { chain(e, r).run(); const l = await ask('数式（LaTeX）', 'x^2'); if (l) e.chain().focus().insertInlineMath({ latex: l, pos: e.state.selection.from }).run() } },
     { title: 'Mermaid図', description: 'フローチャート・シーケンス図など', icon: '⧉', keywords: ['mermaid', 'diagram', 'chart', 'flow', 'ず'],
       run: (e, r) => chain(e, r).insertMermaid().run() },
+    { title: 'グラフ', description: '直前の表をデータにして、円・棒・折れ線・面グラフを描く', icon: '◔', keywords: ['chart', 'graph', 'pie', 'bar', 'line', 'ぐらふ', 'えんぐらふ', 'ぼうぐらふ'],
+      run: (e, r) => chain(e, r).insertChart().run() },
     { title: 'draw.io 図', description: 'draw.io（diagrams.net）で構成図・フロー図などを描く', icon: '◇', keywords: ['drawio', 'draw.io', 'diagrams', 'diagram', 'ず', 'こうせいず'],
       run: (e, r) => chain(e, r).insertDrawio().run() },
     { title: '区切り線', description: '水平線', icon: '—', keywords: ['hr', 'divider', 'line', 'くぎり'],

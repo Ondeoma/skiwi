@@ -61,6 +61,7 @@ final class MarkdownExport(url: String => String, whiteboard: JsonObject => Stri
       case "codeBlock" => "```" + str(a, "language") + "\n" + kids(n).map(str(_, "text")).mkString + "\n```"
       case "mermaid" => "```mermaid\n" + str(a, "code").replaceAll("\n+$", "") + "\n```"
       case "blockMath" => "$$\n" + str(a, "latex") + "\n$$"
+      case "chart" => s"[グラフ: ${Option(str(a, "title")).filter(_.nonEmpty).getOrElse("無題")}]"
       case "image" => s"![${str(a, "alt")}](${url(str(a, "src"))})"
       case "drawio" =>
         val title = Option(str(a, "title")).filter(_.nonEmpty)

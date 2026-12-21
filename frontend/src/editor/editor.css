@@ -135,3 +135,20 @@
 .ProseMirror.ProseMirror-noderangeselection *::selection { background: transparent; }
 .ProseMirror .ProseMirror-selectednoderange { background: color-mix(in srgb, var(--accent) 16%, transparent); border-radius: 4px;
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 40%, transparent); }
+
+/* --- グラフ --- */
+.chart-block { margin: .8em 0; border: 1px solid transparent; border-radius: 6px; padding: .4em; }
+.chart-block.selected, .chart-block:hover { border-color: var(--line); }
+.chart-block .preview { cursor: pointer; overflow-x: auto; }
+.chart-block .chart-svg { display: block; max-width: 100%; height: auto; margin: 0 auto; color: inherit; font-family: inherit; }
+.chart-block .chart-note { font-size: .85em; color: var(--muted); text-align: center; }
+.chart-block .chart-note:empty { display: none; }
+.chart-block .chart-pane { border: 1px solid var(--line); border-radius: 6px; padding: .6em; margin-bottom: .6em; background: var(--side); font-size: .9em; }
+.chart-block .chart-pane .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr)); gap: .4em .8em; }
+.chart-block .chart-pane label { display: flex; flex-direction: column; gap: .15em; min-width: 0; }
+.chart-block .chart-pane label > span { color: var(--muted); font-size: .85em; }
+.chart-block .chart-pane input:not([type=checkbox]), .chart-block .chart-pane select { width: 100%; min-width: 0; }
+.chart-block .chart-pane .checks { display: flex; flex-wrap: wrap; gap: .3em 1em; margin: .6em 0 .2em; }
+.chart-block .chart-pane .checks label { flex-direction: row; align-items: center; gap: .3em; }
+.chart-block .chart-pane .hint { color: var(--muted); font-size: .85em; margin: .3em 0; }
+.chart-block .chart-pane .buttons { display: flex; gap: .4em; }

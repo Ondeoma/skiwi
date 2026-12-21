@@ -17,6 +17,7 @@ import type { WebsocketProvider } from 'y-websocket'
 import { FileBlock } from './FileBlock'
 import { Embed } from './Embed'
 import { Mermaid } from './Mermaid'
+import { Chart } from './Chart'
 import { CodeBlock } from './CodeBlock'
 import { Panel } from './Panel'
 import { Toc } from './Toc'
@@ -179,6 +180,7 @@ export function contentExtensions(
     FileBlock,
     Embed,
     Mermaid,
+    Chart,
     Panel,
     Toc,
     PageLink,

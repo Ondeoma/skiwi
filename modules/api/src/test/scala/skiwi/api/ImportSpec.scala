@@ -257,4 +257,48 @@ class ImportMarkdownSpec extends munit.FunSuite {
     val (j, _) = json(":::info\n\n")
     assert(j.contains("\"type\":\"panel\"") && j.contains("\"type\":\"paragraph\""), j)
   }
+  test("グラフ: 中の表に名前を付けて指す・設定・[[table:]] の表を指す・直前の表") {
+    val md = """:::chart pie 売上
+values: 2, 3
+legend: none
+colors: #112233, bad, #abc
+
+| 店 | 4月 | 5月 |
+|---|---|---|
+| 本店 | 1 | 2 |
+:::
+
+[[table:t1]]
+| a | b |
+|---|---|
+| x | 1 |
+
+:::chart bar 別の表
+table: t1
+orientation: horizontal
+stacked: true
+:::
+
+:::chart line
+:::"""
+    val r = ImportMarkdown.convert(md, refs)
+    val bs = r.blocks
+    val types = bs.flatMap(_.hcursor.get[String]("type").toOption)
+    assertEquals(types, Vector("table", "chart", "table", "chart", "chart"))
+    val a1 = bs(1).hcursor.downField("attrs")
+    val id = bs(0).hcursor.downField("attrs").get[String]("blockId").toOption
+    assert(id.exists(_.startsWith("chart-")), bs(0).noSpaces)
+    assertEquals(a1.get[String]("source").toOption, id)
+    assertEquals(a1.get[String]("valueColumns").toOption, Some("1,2"))
+    assertEquals(a1.get[String]("legend").toOption, Some("none"))
+    assertEquals(a1.get[String]("colors").toOption, Some("#112233,#abc"))
+    assertEquals(bs(2).hcursor.downField("attrs").get[String]("blockId").toOption, Some("t1"))
+    val a2 = bs(3).hcursor.downField("attrs")
+    assertEquals(a2.get[String]("source").toOption, Some("t1"))
+    assertEquals(a2.get[String]("type").toOption, Some("bar"))
+    assertEquals(a2.get[String]("orientation").toOption, Some("horizontal"))
+    assertEquals(a2.get[Boolean]("stacked").toOption, Some(true))
+    assertEquals(bs(4).hcursor.downField("attrs").get[String]("type").toOption, Some("line"))
+    assert(bs(4).hcursor.downField("attrs").downField("source").focus.forall(_.isNull))
+  }
 }

@@ -95,6 +95,7 @@ object Markdown {
         case "codeBlock" => "```" + strOrEmpty(n.attr("language")) + "\n" + n.content.map(_.text).mkString + "\n```"
         case "mermaid" => "```mermaid\n" + strOrEmpty(n.attr("code")).reverse.dropWhile(_ == '\n').reverse + "\n```"
         case "blockMath" => "$$\n" + strOrEmpty(n.attr("latex")) + "\n$$"
+        case "chart" => s"[グラフ: ${Some(strOrEmpty(n.attr("title"))).filter(_.nonEmpty).getOrElse("無題")}]"
         case "image" => s"![${strOrEmpty(n.attr("alt"))}](${absOf(n.attr("src"))})"
         case "drawio" =>
           if (truthy(n.attr("src"))) s"![${or(n, "title", "draw.io の図")}](${absOf(n.attr("src"))})"
