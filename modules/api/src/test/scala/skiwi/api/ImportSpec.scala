@@ -13,6 +13,8 @@ import fs2.Stream
 import org.http4s.headers.`Content-Type`
 import org.http4s.multipart.{Multiparts, Part}
 import sbirds.storage.MemoryBlobStore
+import sbirds.auth.{IdpDirectory, OidcConfig}
+import org.http4s.dsl.io.*
 
 import java.time.Instant
 import java.util.UUID
@@ -23,6 +25,23 @@ class ImportSpec extends DbSuite {
   private val apiCfg = ApiConfig(adminGroups = Set("skiwi-admins"), cookieSecure = false)
 
   final case class Env(store: Store, app: HttpApp[IO])
+
+  /** sruru の利用者の検索（skiwi にまだいない「平野 太郎」だけがいる） */
+  private val sruru = new IdpDirectory(
+    org.http4s.client.Client.fromHttpApp(HttpRoutes.of[IO] {
+      case req @ GET -> Root / "api" / "directory" / "users" =>
+        val q = req.uri.query.params.getOrElse("q", "").toLowerCase
+        val all = List(Json.obj(
+          "sub" -> "sruru-hirano-sub".asJson,
+          "name" -> "平野 太郎".asJson,
+          "email" -> "hirano@sruru.example".asJson
+        ))
+        Ok(Json.obj("users" -> Json.fromValues(all.filter(j =>
+          q.nonEmpty && (j.noSpaces.toLowerCase.contains(q) || q == "hirano")
+        ))))
+    }.orNotFound),
+    Some(OidcConfig("https://idp.example.com", "skiwi", "secret", "https://skiwi.example.com/auth/callback"))
+  )
 
   private val res: Resource[IO, Env] = for {
     xa <- xaResource
@@ -42,7 +61,8 @@ class ImportSpec extends DbSuite {
         writer,
         sess,
         audit,
-        attach = Some(new AttachmentRoutes(store, new AttachmentStore(xa), Some(new MemoryBlobStore), sess))
+        attach = Some(new AttachmentRoutes(store, new AttachmentStore(xa), Some(new MemoryBlobStore), sess)),
+        directory = sruru
       ).routes <+>
       new OpsRoutes(ops, sess, audit).routes
     Env(store, routes.orNotFound)
@@ -155,6 +175,60 @@ class ImportSpec extends DbSuite {
         _ = assertEquals(nf, Status.NotFound)
         (_, got) <- call(admin, Method.GET, s"/api/workspaces/$ws/import/pages/key")
         _ = assertEquals(got.hcursor.downField("attachments").focus.flatMap(_.asArray).map(_.size), Some(1))
+      } yield ()
+    }
+  }
+
+  test("人: sruru にだけいる人を見つけて登録する・名前だけの人を本物の利用者にまとめる") {
+    run {
+      for {
+        admin <- login("取り込み 人の管理者", List("skiwi-admins"))
+        mail = s"${UUID.randomUUID().toString.take(8)}@example.com"
+        _ <- login("本物の 花子", email = Some(mail))
+        ws <- newWorkspace(admin)
+        name = s"退職 花子 ${UUID.randomUUID().toString.take(4)}"
+        (st, r) <- put(
+          admin,
+          ws,
+          Json.obj(
+            "ref" -> "people".asJson,
+            "title" -> "人".asJson,
+            "createPeople" -> true.asJson,
+            "comments" -> Json.arr(
+              Json.obj("ref" -> "h1".asJson, "body" -> "sruru の人".asJson, "author" -> "hirano".asJson),
+              Json.obj("ref" -> "h2".asJson, "body" -> "名前だけの人".asJson, "author" -> name.asJson)
+            )
+          )
+        )
+        _ = assertEquals(st, Status.Ok, r.noSpaces)
+        pageId = r.hcursor.get[UUID]("pageId").toOption.get
+        authors = (cs: Json) =>
+          cs.asArray.get.map(c =>
+            c.hcursor.get[String]("body").toOption.get -> c.hcursor.get[String]("authorName").toOption.get
+          ).toMap
+        (_, cs) <- call(admin, Method.GET, s"/api/pages/$pageId/comments")
+        _ = assertEquals(authors(cs)("sruru の人"), "平野 太郎")
+        _ = assertEquals(authors(cs)("名前だけの人"), name)
+        (_, people) <- call(admin, Method.GET, "/api/import/people")
+        _ = assert(people.noSpaces.contains(name), people.noSpaces)
+        (st, m) <- call(
+          admin,
+          Method.POST,
+          "/api/import/people/merge",
+          Some(Json.obj("from" -> name.asJson, "to" -> mail.asJson))
+        )
+        _ = assertEquals(st, Status.Ok, m.noSpaces)
+        _ = assertEquals(m.hcursor.get[String]("toName").toOption, Some("本物の 花子"))
+        (_, cs2) <- call(admin, Method.GET, s"/api/pages/$pageId/comments")
+        _ = assertEquals(authors(cs2)("名前だけの人"), "本物の 花子")
+        // まとめ先が名前だけの人・見つからない人なら断る
+        (ng, _) <- call(
+          admin,
+          Method.POST,
+          "/api/import/people/merge",
+          Some(Json.obj("from" -> name.asJson, "to" -> "いない 人".asJson))
+        )
+        _ = assertEquals(ng, Status.NotFound)
       } yield ()
     }
   }

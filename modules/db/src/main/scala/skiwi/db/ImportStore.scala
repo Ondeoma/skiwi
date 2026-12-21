@@ -121,20 +121,66 @@ final class ImportStore(xa: Transactor[IO]) extends TxStore(xa) {
 
   // ---------------------------------------------------------------- 人
 
-  /** メール・ユーザー名・名前で利用者を探す（止めていない人を先に. 同じ名前が複数いれば見つからないとする）. */
+  /**
+   * メール・ユーザー名・名前で、本物の利用者（取り込みで作った人を除く）を探す
+   * （止めていない人を先に. 名前は止めていない人だけで、同じ名前が複数いれば見つからないとする）.
+   */
   def findUser(key: String): IO[Option[UUID]] = tx(
-    sql"""select id from app_user where lower(email) = lower($key) or lower(username) = lower($key)
+    sql"""select id from app_user where (lower(email) = lower($key) or lower(username) = lower($key))
+            and sub not like ${ImportPeople.Prefix + "%"}
           order by disabled, idp_revoked_at nulls first, created_at limit 1""".query[UUID].option.flatMap {
       case some @ Some(_) => some.pure[ConnectionIO]
       case None =>
-        sql"select id from app_user where name = $key and not disabled and idp_revoked_at is null"
-          .query[UUID].to[List].flatMap {
-            case List(one) => Option(one).pure[ConnectionIO]
-            case _ =>
-              // ログインできない取り込み用の人（前の取り込みで作ったもの）
-              sql"select id from app_user where sub = ${ImportPeople.Prefix + key.toLowerCase}".query[UUID].option
+        sql"""select id from app_user where name = $key and not disabled and idp_revoked_at is null
+                and sub not like ${ImportPeople.Prefix + "%"}"""
+          .query[UUID].to[List].map {
+            case List(one) => Some(one)
+            case _ => None
           }
     }
+  )
+
+  /** 前の取り込みで作った、ログインできない人. */
+  def findImportPerson(key: String): IO[Option[UUID]] =
+    tx(sql"select id from app_user where sub = ${ImportPeople.Prefix + key.toLowerCase}".query[UUID].option)
+
+  def userBySub(sub: String): IO[Option[UUID]] = tx(sql"select id from app_user where sub = $sub".query[UUID].option)
+
+  /** 取り込みで作った人の一覧（ID・名前・メール・sub）. */
+  def importPeople: IO[List[(UUID, String, Option[String], String)]] = tx(
+    sql"""select id, name, email, sub from app_user where sub like ${ImportPeople.Prefix + "%"} order by name"""
+      .query[(UUID, String, Option[String], String)].to[List]
+  )
+
+  /** 取り込みで作った人を名前・メール・ID で探す（同じ名前が複数いれば見つからないとする）. */
+  def importPersonBy(key: String): IO[Option[(UUID, String)]] = tx(
+    sql"""select id, name from app_user where sub like ${ImportPeople.Prefix + "%"}
+            and (id::text = $key or sub = ${ImportPeople.Prefix +
+        key.toLowerCase} or name = $key or lower(email) = lower($key))"""
+      .query[(UUID, String)].to[List].map {
+        case List(one) => Some(one)
+        case _ => None
+      }
+  )
+
+  /**
+   * 取り込みで作った人（from）の書いたもの・作ったものを、本物の利用者（to）のものに付け替える.
+   * ページの作成者・持ち主、本文の版の作成者・編集者、コメントの投稿者・解決者、最近の編集. 戻り値: 付け替えた行の数.
+   * from の利用者は残す（ログインできず、候補にも出ない）.
+   */
+  def mergePerson(from: UUID, to: UUID): IO[Int] = tx(
+    List(
+      sql"update page set created_by = $to where created_by = $from",
+      sql"update page set owner_id = $to where owner_id = $from",
+      sql"update page_snapshot set created_by = $to where created_by = $from",
+      sql"""update page_snapshot set authors = array(select distinct unnest(array_replace(authors, $from, $to)))
+             where $from = any(authors)""",
+      sql"update comment set author_id = $to where author_id = $from",
+      sql"update comment set resolved_by = $to where resolved_by = $from",
+      sql"""insert into page_edit (user_id, page_id, edited_at) select $to, page_id, edited_at from page_edit where user_id = $from
+             on conflict (user_id, page_id) do update set edited_at = greatest(page_edit.edited_at, excluded.edited_at)""",
+      sql"delete from page_edit where user_id = $from"
+    ).map(_.update.run).sequence.map(ns => ns.take(6).sum + ns.last) // 最近の編集は、移した（消した）行の数
   )
 
   /** 取り込み用の人（ログインできない利用者）を作る. すでにあればそれ. */

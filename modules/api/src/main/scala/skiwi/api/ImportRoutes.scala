@@ -8,6 +8,7 @@ import io.circe.derivation.{Configuration, ConfiguredDecoder}
 import io.circe.syntax.*
 import org.http4s.*
 import org.http4s.circe.CirceEntityCodec.*
+import sbirds.auth.{IdpDirectory, IdpUser}
 import sbirds.shared.AppError
 import skiwi.core.*
 import skiwi.db.*
@@ -85,6 +86,11 @@ final case class ImportAttachmentDto(id: UUID,
 final case class ImportedPageDto(pageId: UUID, unresolved: List[String], attachments: List[ImportAttachmentDto])
   derives Encoder.AsObject
 
+final case class ImportPersonDto(id: UUID, name: String, email: Option[String]) derives Encoder.AsObject
+final case class ImportMergeReq(from: String, to: String) derives Decoder
+final case class ImportMergeDto(fromId: UUID, fromName: String, toId: UUID, toName: String, rows: Int)
+  derives Encoder.AsObject
+
 /** pages: 本文を書き直したページの数、unresolved: まだ解決できない参照（ref → 参照）. */
 final case class ImportRelinkDto(pages: Int, unresolved: Map[String, List[String]]) derives Encoder.AsObject
 
@@ -103,7 +109,8 @@ final class ImportRoutes(protected val store: Store,
                          protected val sessions: SessionAuth,
                          audit: Audit,
                          accessChanged: AccessChanged = IO.unit,
-                         attach: Option[AttachmentRoutes] = None) extends PageRouteSupport {
+                         attach: Option[AttachmentRoutes] = None,
+                         directory: IdpDirectory = IdpDirectory.none) extends PageRouteSupport {
 
   val routes: HttpRoutes[IO] = HttpRoutes.of[IO] {
     case req @ PUT -> Root / "api" / "workspaces" / UUIDVar(ws) / "import" / "pages" => putImportPage(req, ws)
@@ -112,6 +119,8 @@ final class ImportRoutes(protected val store: Store,
     case req @ POST -> Root / "api" / "workspaces" / UUIDVar(ws) / "import" / "pages" / ref / "attachments" =>
       postImportAttachment(req, ws, ref)
     case req @ POST -> Root / "api" / "workspaces" / UUIDVar(ws) / "import" / "relink" => postImportRelink(req, ws)
+    case req @ GET -> Root / "api" / "import" / "people" => getImportPeople(req)
+    case req @ POST -> Root / "api" / "import" / "people" / "merge" => postImportPeopleMerge(req)
   }
 
   private val MaxMarkdown = 2 * 1024 * 1024
@@ -123,10 +132,10 @@ final class ImportRoutes(protected val store: Store,
    * （トークンのセッションは管理者の権限を持たないので、持ち主が管理者かを見る. ワークスペースの権限は持ち主のものを見る）.
    */
   private def withImport(req: Request[IO], ws: UUID)(f: AuthSession => IO[Response[IO]]): IO[Response[IO]] =
-    authed(req) { s =>
-      if s.isAdmin || sessions.holderIsAdmin(s) then checkWs(s, ws, Role.Edit)((_, _) => f(s))
-      else err(ErrorCode.AdminOnly)
-    }
+    importAdmin(req)(s => checkWs(s, ws, Role.Edit)((_, _) => f(s)))
+
+  private def importAdmin(req: Request[IO])(f: AuthSession => IO[Response[IO]]): IO[Response[IO]] =
+    authed(req)(s => if s.isAdmin || sessions.holderIsAdmin(s) then f(s) else err(ErrorCode.AdminOnly))
 
   private def getImportPage(req: Request[IO], ws: UUID, ref: String): IO[Response[IO]] =
     withImport(req, ws) { _ =>
@@ -166,29 +175,100 @@ final class ImportRoutes(protected val store: Store,
 
   private val NameMail = """^(.*?)\s*<([^<>\s]+@[^<>\s]+)>\s*$""".r
 
-  /** 人を探す（「名前 <メール>」ならメールで、なければ名前で）. create なら、見つからない人を作る. */
+  /**
+   * 人を探す（「名前 <メール>」ならメールで、なければ名前で）. 順に:
+   *  1. skiwi の利用者（メール・ユーザー名・名前）
+   *  2. sruru の利用者（skiwi にまだログインしたことのない人も. 見つかれば skiwi に先に登録する）
+   *  3. 前の取り込みで作った、名前だけの人
+   *  4. create なら、名前だけの人を作る（ログインできない利用者）
+   */
   private def person(raw: Option[String], create: Boolean, warnings: mutable.Buffer[String]): IO[Option[UUID]] =
     raw.map(_.trim).filter(_.nonEmpty) match {
       case None => IO.pure(None)
       case Some(r) =>
-        val (name, email) = r match {
-          case NameMail(n, m) => (Option(n).map(_.trim).filter(_.nonEmpty), Some(m))
-          case m if m.contains('@') => (None, Some(m))
-          case n => (Some(n), None)
-        }
-        email.flatTraverse(imports.findUser).flatMap {
-          case found @ Some(_) => IO.pure(found)
-          case None =>
-            name.flatTraverse(imports.findUser).flatMap {
-              case found @ Some(_) => IO.pure(found)
-              case None if create =>
-                val key = email.orElse(name).getOrElse(r)
-                imports.importPerson(key, name.orElse(email.map(_.takeWhile(_ != '@'))).getOrElse(r).take(200), email)
-                  .map(Some(_))
-              case None =>
-                IO(warnings += s"人が見つかりません: $r").as(None)
+        val (name, email) = split(r)
+        val key = email.orElse(name).getOrElse(r)
+        realPerson(r)
+          .flatMap(_.fold(imports.findImportPerson(key))(found => IO.pure(Some(found))))
+          .flatMap {
+            case found @ Some(_) => IO.pure(found)
+            case None if create =>
+              imports.importPerson(key, name.orElse(email.map(_.takeWhile(_ != '@'))).getOrElse(r).take(200), email)
+                .map(Some(_))
+            case None => IO(warnings += s"人が見つかりません: $r").as(None)
+          }
+    }
+
+  /** 「名前 <メール>」・メール・名前に分ける. */
+  private def split(r: String): (Option[String], Option[String]) = r match {
+    case NameMail(n, m) => (Option(n).map(_.trim).filter(_.nonEmpty), Some(m))
+    case m if m.contains('@') => (None, Some(m))
+    case n => (Some(n), None)
+  }
+
+  /** 本物の利用者（skiwi の利用者、なければ sruru の利用者）. 取り込みで作った名前だけの人は含めない. */
+  private def realPerson(r: String): IO[Option[UUID]] = {
+    val (name, email) = split(r.trim)
+    val keys = (email.toList ++ name.toList).distinct
+    firstSome(keys.map(imports.findUser)).flatMap(_.fold(firstSome(keys.map(fromDirectory)))(found =>
+      IO.pure(Some(found))
+    ))
+  }
+
+  private def firstSome[A](xs: List[IO[Option[A]]]): IO[Option[A]] =
+    xs.foldLeft(IO.pure(Option.empty[A]))((acc, next) => acc.flatMap(_.fold(next)(a => IO.pure(Some(a)))))
+
+  /**
+   * sruru で探す. メールか名前がちょうど同じ人（1 人だけ）、それがなければ候補が 1 人だけのときその人.
+   * 見つかれば skiwi に先に登録して（ログインしたときは同じ行を使う）、その ID を返す.
+   */
+  private def fromDirectory(key: String): IO[Option[UUID]] =
+    directory.search(key, 10).flatMap { cands =>
+      val exact = cands.filter(u => u.email.exists(_.equalsIgnoreCase(key)) || u.name == key)
+      (exact match {
+        case List(one) => Some(one)
+        case Nil if cands.size == 1 => cands.headOption
+        case _ => None
+      }).flatTraverse((u: IdpUser) => store.preRegister(u) *> imports.userBySub(u.sub))
+    }
+
+  // ---------------------------------------------------------------- 名前だけの人をまとめる
+
+  private def getImportPeople(req: Request[IO]): IO[Response[IO]] =
+    importAdmin(req) { _ =>
+      imports.importPeople.flatMap(ps =>
+        Ok(ps.map((id, name, email, _) => ImportPersonDto(id, name, email)))
+      )
+    }
+
+  /**
+   * 取り込みで作った名前だけの人（from: 名前・メール・ID）を、本物の利用者（to: メール・ユーザー名・名前. sruru にいる人も）にまとめる.
+   * ページの作成者・本文の版・コメントなどを付け替える. 閲覧制限には名前だけの人を入れないので、付け替えない.
+   */
+  private def postImportPeopleMerge(req: Request[IO]): IO[Response[IO]] =
+    importAdmin(req) { s =>
+      body[ImportMergeReq](req) { b =>
+        imports.importPersonBy(b.from.trim).flatMap {
+          case None => err(ErrorCode.ItemNotFound, s"取り込みで作った人が見つかりません（同じ名前が複数いるときは ID で指してください）: ${b.from}")
+          case Some((fromId, fromName)) =>
+            realPerson(b.to).flatMap {
+              case Some(to) if to != fromId =>
+                for {
+                  n <- imports.mergePerson(fromId, to)
+                  names <- store.userNames(List(to))
+                  _ <- audit.log(
+                    s,
+                    "user.import.merge",
+                    "user",
+                    to,
+                    Json.obj("from" -> fromId.asJson, "fromName" -> fromName.asJson, "rows" -> n.asJson)
+                  )
+                  r <- Ok(ImportMergeDto(fromId, fromName, to, names.getOrElse(to, ""), n))
+                } yield r
+              case _ => err(ErrorCode.ItemNotFound, s"まとめ先の利用者が見つかりません: ${b.to}")
             }
         }
+      }
     }
 
   // ---------------------------------------------------------------- ページ
