@@ -36,7 +36,7 @@ export function cleanup() {
 }
 
 export async function api<T = any>(u: TestUser, method: string, path: string, body?: unknown): Promise<T> {
-  const r = await fetch(BASE + path, { method, headers: { Cookie: `skiwi_session=${u.token}`, 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
+  const r = await fetch(BASE + path, { method, headers: { Cookie: `skiwi_session=${u.token}`, Origin: new URL(BASE).origin, 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
   if (!r.ok) throw new Error(`${method} ${path} -> ${r.status} ${await r.text()}`)
   return (r.status === 204 ? undefined : await r.json()) as T
 }

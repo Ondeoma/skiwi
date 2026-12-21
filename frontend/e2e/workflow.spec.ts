@@ -167,7 +167,8 @@ test('データベース: 表で項目を追加して値を入れ、ボードで
     const d = await api(owner, 'GET', `/api/pages/${p.id}/database`)
     return Object.keys(d.rows.find((r: any) => r.page.title === 'A社 導入').values).filter((k) => k !== '_seq').length
   }).toBe(2)
-  // ツリーにも項目が出る
+  // ツリーにも項目が出る（ツリーは最初は閉じているので開く）
+  await page.getByTestId('tree-row').filter({ hasText: '案件一覧' }).getByTestId('tree-twisty').click()
   await expect(page.getByTestId('tree-row').filter({ hasText: 'B社 保守' })).toBeVisible()
   // ボード: 「未設定」から「完了」へドラッグ
   await page.getByTestId('db-view-tab').filter({ hasText: 'ボード' }).click()
@@ -195,5 +196,27 @@ test('データベース: 表で項目を追加して値を入れ、ボードで
   await page.getByTestId('db-event').filter({ hasText: 'A社 導入' }).click()
   await expect(page.getByTestId('row-props')).toContainText('案件一覧')
   await expect(page.getByTestId('row-props')).toContainText('進行中')
+  await page.context().close()
+})
+
+test('ページツリー: 最初は閉じていて、すべて開く・閉じるで切り替わる. 開いたページの親は開く', async ({ browser }) => {
+  const ws = await api(owner, 'POST', '/api/workspaces', { name: 'ツリー開閉の確認' })
+  const root = await api(owner, 'POST', `/api/workspaces/${ws.id}/pages`, { title: '開閉の親' })
+  const child = await api(owner, 'POST', `/api/workspaces/${ws.id}/pages`, { title: '開閉の子', parentId: root.id })
+  const grand = await api(owner, 'POST', `/api/workspaces/${ws.id}/pages`, { title: '開閉の孫', parentId: child.id })
+  const page = await open(browser, owner, `/w/${ws.id}`)
+  const row = (t: string) => page.getByTestId('tree-row').filter({ hasText: t })
+  const all = page.getByTestId('tree-toggle-all')
+  await expect(row('開閉の親')).toBeVisible()
+  await expect(row('開閉の子')).toHaveCount(0)
+  await expect(all).toContainText('すべて開く')
+  await all.click()
+  await expect(row('開閉の孫')).toBeVisible()
+  await expect(all).toContainText('すべて閉じる')
+  await all.click()
+  await expect(row('開閉の子')).toHaveCount(0)
+  // 孫のページを開くと、その親までが開く
+  await page.goto(`/w/${ws.id}/p/${grand.id}`)
+  await expect(row('開閉の孫')).toBeVisible()
   await page.context().close()
 })

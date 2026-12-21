@@ -29,8 +29,8 @@ val dragging: RV[Option[String]] = RV(None)
 val dropAt: RV[Option[(String, String)]] = RV(None)
 /** 範囲選択の起点 */
 val anchor: RV[Option[String]] = RV(None)
-/** 閉じている（子を隠している）ページ */
-val collapsed: RV[Set[String]] = RV(Set.empty)
+/** 開いている（子を見せている）ページ. 最初はすべて閉じ、開いているページの親だけを開く */
+val expanded: RV[Set[String]] = RV(Set.empty)
 val renaming: RV[Option[String]] = RV(None)
 val draft: RV[String] = RV("")
 
@@ -45,9 +45,30 @@ def mounted(s: State, props: Props): Unit =
       if (menuFor.v.isDefined && !inside) menuFor := None
     }
     useEventListener[dom.KeyboardEvent](dom.document, "keydown")(e => if (e.key == "Escape") menuFor := None)
+    // 開いたページがツリーで見えるよう、その親を開く
+    watch(computed((Router.href.v, Store.pages.v)), true)((_, _) => revealCurrent())
   }
 
-def toggle(id: String): Unit = collapsed := (if (collapsed.v(id)) collapsed.v - id else collapsed.v + id)
+def revealCurrent(): Unit = WsRoute.currentPid.foreach { pid =>
+  val anc = Store.ancestors(pid).map(_.id).toSet
+  if (!anc.subsetOf(expanded.v)) expanded := expanded.v ++ anc
+}
+
+def isOpen(id: String): Boolean = expanded.v(id)
+
+/** 子のあるページ（開閉できるもの） */
+def parentIds(nodes: List[TreeNode]): Set[String] =
+  nodes.iterator.filter(_.children.nonEmpty).flatMap(n => parentIds(n.children) + n.page.id).toSet
+
+/** すべて開いているか（子のあるページが 1 つもなければ false） */
+def allOpen(nodes: List[TreeNode]): Boolean = {
+  val ids = parentIds(nodes)
+  ids.nonEmpty && ids.subsetOf(expanded.v)
+}
+
+def toggleAll(nodes: List[TreeNode]): Unit = expanded := (if (allOpen(nodes)) Set.empty else parentIds(nodes))
+
+def toggle(id: String): Unit = expanded := (if (expanded.v(id)) expanded.v - id else expanded.v + id)
 
 def guard(f: => Future[Any]): Future[Unit] = Dialog.guarded()(f)
 
@@ -55,7 +76,7 @@ def addChild(parentId: String, wid: String): Unit = {
   menuFor := None
   guard {
     Store.createPage(Some(parentId)).map { p =>
-      collapsed := collapsed.v - parentId
+      expanded := expanded.v + parentId
       Nav.go(s"/w/$wid/p/${p.id}?edit=1")
     }
   }
@@ -222,7 +243,7 @@ def onDrop(e: dom.Event, target: Page): Unit = {
     case (Some(id), Some((tid, where))) if tid == target.id && !isWithin(target.id, id) =>
       val body = where match {
         case "inside" =>
-          collapsed := collapsed.v - target.id
+          expanded := expanded.v + target.id
           Json.obj("parentId" -> target.id.asJson, "placement" -> "last".asJson)
         case "after" => Json.obj("parentId" -> target.parentId.asJson, "afterId" -> target.id.asJson)
         case _ =>
@@ -298,6 +319,10 @@ def menuStyle: String = popAt.v.fold("")((x, y) => s"left: ${x}px; top: ${y}px")
 </script>
 
 <template>
+  <div>
+  <div v-if="props.depth == 0 && parentIds(props.nodes.v).nonEmpty" class="tree-tools">
+    <button class="toggle-all" data-testid="tree-toggle-all" @click="toggleAll(props.nodes.v)">{{ if (allOpen(props.nodes.v)) "▴ すべて閉じる" else "▾ すべて開く" }}</button>
+  </div>
   <ul class="list">
     <li v-for="n in props.nodes.v" :key="n.page.id">
       <div :class="rowClass(n.page)" :style="rowStyle(props.depth)" :draggable="draggable(n.page)" :data-id="n.page.id" data-testid="tree-row"
@@ -305,7 +330,7 @@ def menuStyle: String = popAt.v.fold("")((x, y) => s"left: ${x}px; top: ${y}px")
            @dragleave="onDragLeave(event, n.page.id)" @drop="onDrop(event, n.page)" @dragend="onDragEnd()">
         <input v-if="Store.selected.v.nonEmpty" type="checkbox" class="sel" :checked="Store.selected.v.contains(n.page.id)"
                :aria-label='s"「${n.page.displayTitle}」を選択"' data-testid="tree-select" @change="onSelectChange(n.page.id)">
-        <button class="twisty" :style='if (n.children.nonEmpty) "visibility: visible" else "visibility: hidden"' @click="toggle(n.page.id)">{{ if (collapsed.v(n.page.id)) "▸" else "▾" }}</button>
+        <button class="twisty" :style='if (n.children.nonEmpty) "visibility: visible" else "visibility: hidden"' data-testid="tree-twisty" :aria-expanded="isOpen(n.page.id).toString" @click="toggle(n.page.id)">{{ if (isOpen(n.page.id)) "▾" else "▸" }}</button>
         <template v-if="renaming.v.contains(n.page.id)">
           <span class="icon"><PageIcon :icon="n.page.icon" :database="n.page.isDatabase" /></span>
           <input v-model="draft" class="rename" placeholder="無題" data-testid="tree-rename" @keydown="onRenameKey(event)" @blur="commitRename()">
@@ -334,13 +359,17 @@ def menuStyle: String = popAt.v.fold("")((x, y) => s"left: ${x}px; top: ${y}px")
         </div>
         <IconPicker v-if="iconFor.v.contains(n.page.id)" :at="popAt.v" @select="pickIcon(n.page.id, event)" @close="iconFor := None" />
       </div>
-      <PageTree v-if="n.children.nonEmpty && !collapsed.v(n.page.id)" :nodes="n.children" :wid="props.wid" :depth="props.depth + 1" />
+      <PageTree v-if="n.children.nonEmpty && isOpen(n.page.id)" :nodes="n.children" :wid="props.wid" :depth="props.depth + 1" />
     </li>
   </ul>
+  </div>
 </template>
 
 <style scoped>
 .list { list-style: none; margin: 0; padding: 0; }
+.tree-tools { display: flex; justify-content: flex-end; padding: 0 4px 2px; }
+.toggle-all { border: none; padding: 1px 6px; font-size: .78em; color: var(--muted); border-radius: 4px; }
+.toggle-all:hover { background: var(--hover); color: inherit; }
 .row { display: flex; align-items: center; border-radius: 6px; min-height: 30px; position: relative; }
 .row:hover, .row.active, .row.pinned { background: var(--hover); }
 .row.dragging { opacity: .4; }
