@@ -91,8 +91,9 @@ final case class ImportRelinkDto(pages: Int, unresolved: Map[String, List[String
 /**
  * 外（Confluence など）からの取り込み. スクリプトから 1 ページずつ呼ぶ（管理者の API トークンで）.
  *  1. PUT  /api/workspaces/{id}/import/pages: ページを作る・上書きする（ImportPageReq）
- *  2. GET  /api/workspaces/{id}/import/pages/{ref}: 取り込んだページと添付. 添付は POST /api/pages/{pageId}/attachments で上げる
- *  3. POST /api/workspaces/{id}/import/relink: あとから取り込んだページ・添付への参照を解決して、本文を書き直す
+ *  2. GET  /api/workspaces/{id}/import/pages/{ref}: 取り込んだページと添付（同じファイルを上げ直さないために見る）
+ *  3. POST /api/workspaces/{id}/import/pages/{ref}/attachments: 添付を上げる（multipart のパート名 file. ページの閲覧制限によらない）
+ *  4. POST /api/workspaces/{id}/import/relink: あとから取り込んだページ・添付への参照を解決して、本文を書き直す
  * 本文に添付を埋め込むなら、ページを作る → 添付を上げる → 本文を入れる（もう一度 PUT）の順にする.
  * 元の作成者・日時を残すため、管理者だけが使える. 通知・Webhook・自動化ルールは動かさない.
  */
@@ -101,12 +102,15 @@ final class ImportRoutes(protected val store: Store,
                          writer: ContentWriter,
                          protected val sessions: SessionAuth,
                          audit: Audit,
-                         accessChanged: AccessChanged = IO.unit) extends PageRouteSupport {
+                         accessChanged: AccessChanged = IO.unit,
+                         attach: Option[AttachmentRoutes] = None) extends PageRouteSupport {
 
   val routes: HttpRoutes[IO] = HttpRoutes.of[IO] {
     case req @ PUT -> Root / "api" / "workspaces" / UUIDVar(ws) / "import" / "pages" => putImportPage(req, ws)
     case req @ GET -> Root / "api" / "workspaces" / UUIDVar(ws) / "import" / "pages" / ref =>
       getImportPage(req, ws, ref)
+    case req @ POST -> Root / "api" / "workspaces" / UUIDVar(ws) / "import" / "pages" / ref / "attachments" =>
+      postImportAttachment(req, ws, ref)
     case req @ POST -> Root / "api" / "workspaces" / UUIDVar(ws) / "import" / "relink" => postImportRelink(req, ws)
   }
 
@@ -138,6 +142,23 @@ final class ImportRoutes(protected val store: Store,
               )
             ))
           )
+      }
+    }
+
+  /**
+   * 取り込んだページに添付を上げる. 管理者の取り込みなので、ページの閲覧制限（取り込みの restrict）によらず上げられる
+   * （制限を付ける前に上げると、制限のかかるファイルが一時的に見えてしまうため）.
+   */
+  private def postImportAttachment(req: Request[IO], ws: UUID, ref: String): IO[Response[IO]] =
+    withImport(req, ws) { s =>
+      imports.page(ws, ref).flatMap {
+        case None => err(ErrorCode.ImportPageNotFound)
+        case Some(p) =>
+          store.getPage(p.pageId).flatMap {
+            case Some(page) if page.workspaceId == ws =>
+              attach.fold(err(ErrorCode.AttachmentStorageNotConfigured))(_.upload(req, s, page))
+            case _ => err(ErrorCode.ImportPageNotFound)
+          }
       }
     }
 

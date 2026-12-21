@@ -117,6 +117,9 @@ trait PageStore extends AccessStore {
         }
       }
 
+  /** 消していないページ（権限は見ない. 呼び出し側で確かめる）. */
+  def getPage(id: UUID): IO[Option[Page]] = tx(getPageC(id))
+
   def updatePage(id: UUID, title: Option[String], icon: Option[Option[String]]): IO[Option[Page]] = tx {
     val t = title.fold(fr"title = title")(x => fr"title = $x")
     val i = icon.fold(fr"icon = icon")(x => fr"icon = $x")

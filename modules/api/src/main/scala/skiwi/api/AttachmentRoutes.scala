@@ -18,7 +18,7 @@ import sbirds.storage.BlobStore
 import java.security.MessageDigest
 import java.util.{HexFormat, UUID}
 
-final case class AttachmentDto(id: UUID, url: String, filename: String, contentType: String, size: Long)
+final case class AttachmentDto(id: UUID, url: String, filename: String, contentType: String, size: Long, sha256: String)
   derives Encoder.AsObject
 
 /**
@@ -41,106 +41,113 @@ final class AttachmentRoutes(protected val store: Store,
   }
 
   private def postPageAttachments(req: Request[IO], pageId: UUID): IO[Response[IO]] =
-    withPage(req, pageId, Role.Edit) {
-      (s, page, _) =>
-        blobs match {
-          case None => err(ErrorCode.AttachmentStorageNotConfigured)
-          case Some(blobStore) =>
-            if req.contentLength.exists(_ > maxBytes + 64 * 1024) then err(ErrorCode.FileTooLarge)
-            else {
-              // multipart の解析は全パートを一時ファイルに書き切ってから返すので、Content-Length がなくても受け取る量をここで限る
-              val limited = BodyLimit.request(req, maxBytes + 64 * 1024)(TooLarge)
-              EntityDecoder.mixedMultipartResource[IO](
-                maxSizeBeforeWrite = 1024 * 1024,
-                maxParts = 5,
-                failOnLimit = true
-              ).use { dec =>
-                limited.decodeWith(dec, strict = true) { (mp: Multipart[IO]) =>
-                  mp.parts.find(_.name.contains("file")) match {
-                    case None => err(ErrorCode.UploadFileMissing)
-                    case Some(part) =>
-                      val filename = sanitizeName(extendedFilename(part).orElse(part.filename))
-                      val ctype = part.headers.get[`Content-Type`]
-                        .map(ct => s"${ct.mediaType.mainType}/${ct.mediaType.subType}".toLowerCase)
-                        .getOrElse("application/octet-stream")
-                      Files[IO].tempFile(None, "skiwi-upload-", ".bin", None).use { tmp =>
-                        val md = MessageDigest.getInstance("SHA-256")
-                        val write =
-                          Ref.of[IO, Long](0L).flatMap { total =>
-                            part.body.chunks
-                              .evalTap(c =>
-                                total.updateAndGet(_ + c.size).flatMap(n =>
-                                  if n > maxBytes then IO.raiseError(TooLarge) else IO(md.update(c.toArray))
-                                )
-                              )
-                              .flatMap(Stream.chunk)
-                              .through(Files[IO].writeAll(tmp))
-                              .compile
-                              .drain *> total.get
-                          }
-                        write.attempt.flatMap {
-                          case Left(TooLarge) => err(ErrorCode.FileTooLarge)
-                          case Left(e) => IO.raiseError(e)
-                          case Right(size) =>
-                            val id = UUID.randomUUID()
-                            val key = s"pages/$pageId/$id"
-                            withinQuota(page.workspaceId, size).ifM(
-                              for {
-                                _ <- sbirds.observe.Telemetry.span(
-                                  "attachment.store",
-                                  "content.type" -> ctype
-                                )(blobStore.put(key, tmp, ctype))
-                                a <- attachments.insert(
-                                  id,
-                                  pageId,
-                                  key,
-                                  filename,
-                                  ctype,
-                                  size,
-                                  HexFormat.of().formatHex(md.digest()),
-                                  s.user.id
-                                )
-                                _ <- audit.traverse_(_.log(
-                                  s,
-                                  "attachment.upload",
-                                  "attachment",
-                                  a.id,
-                                  io.circe.Json.obj(
-                                    "pageId" -> io.circe.Json.fromString(pageId.toString),
-                                    "filename" -> io.circe.Json.fromString(a.filename),
-                                    "size" -> io.circe.Json.fromLong(a.size)
-                                  )
-                                ))
-                                _ <- indexer.traverse_(_.kick(a)) // 検索用に中の文字を取り出す（裏で）
-                                _ <- sbirds.observe.Metrics.count(
-                                  "skiwi.attachments.uploaded",
-                                  "type" -> ctype.takeWhile(_ != '/')
-                                )
-                                _ <- sbirds.observe.Metrics.add("skiwi.attachments.bytes", size)
-                                r <- Created(AttachmentDto(
-                                  a.id,
-                                  s"/api/attachments/${a.id}",
-                                  a.filename,
-                                  a.contentType,
-                                  a.size
-                                ))
-                              } yield r,
-                              err(ErrorCode.AttachmentQuotaExceeded)
+    withPage(req, pageId, Role.Edit)((s, page, _) => upload(req, s, page))
+
+  /**
+   * 添付を受け取って保存する（multipart のパート名 file）. 権限の確認は呼び出し側で行う
+   * （ページの編集権限. 取り込み（ImportRoutes）では、管理者がページの閲覧制限によらず上げる）.
+   */
+  def upload(req: Request[IO], s: AuthSession, page: Page): IO[Response[IO]] = {
+    val pageId = page.id
+    blobs match {
+      case None => err(ErrorCode.AttachmentStorageNotConfigured)
+      case Some(blobStore) =>
+        if req.contentLength.exists(_ > maxBytes + 64 * 1024) then err(ErrorCode.FileTooLarge)
+        else {
+          // multipart の解析は全パートを一時ファイルに書き切ってから返すので、Content-Length がなくても受け取る量をここで限る
+          val limited = BodyLimit.request(req, maxBytes + 64 * 1024)(TooLarge)
+          EntityDecoder.mixedMultipartResource[IO](
+            maxSizeBeforeWrite = 1024 * 1024,
+            maxParts = 5,
+            failOnLimit = true
+          ).use { dec =>
+            limited.decodeWith(dec, strict = true) { (mp: Multipart[IO]) =>
+              mp.parts.find(_.name.contains("file")) match {
+                case None => err(ErrorCode.UploadFileMissing)
+                case Some(part) =>
+                  val filename = sanitizeName(extendedFilename(part).orElse(part.filename))
+                  val ctype = part.headers.get[`Content-Type`]
+                    .map(ct => s"${ct.mediaType.mainType}/${ct.mediaType.subType}".toLowerCase)
+                    .getOrElse("application/octet-stream")
+                  Files[IO].tempFile(None, "skiwi-upload-", ".bin", None).use { tmp =>
+                    val md = MessageDigest.getInstance("SHA-256")
+                    val write =
+                      Ref.of[IO, Long](0L).flatMap { total =>
+                        part.body.chunks
+                          .evalTap(c =>
+                            total.updateAndGet(_ + c.size).flatMap(n =>
+                              if n > maxBytes then IO.raiseError(TooLarge) else IO(md.update(c.toArray))
                             )
-                        }
+                          )
+                          .flatMap(Stream.chunk)
+                          .through(Files[IO].writeAll(tmp))
+                          .compile
+                          .drain *> total.get
                       }
+                    write.attempt.flatMap {
+                      case Left(TooLarge) => err(ErrorCode.FileTooLarge)
+                      case Left(e) => IO.raiseError(e)
+                      case Right(size) =>
+                        val id = UUID.randomUUID()
+                        val key = s"pages/$pageId/$id"
+                        withinQuota(page.workspaceId, size).ifM(
+                          for {
+                            _ <- sbirds.observe.Telemetry.span(
+                              "attachment.store",
+                              "content.type" -> ctype
+                            )(blobStore.put(key, tmp, ctype))
+                            a <- attachments.insert(
+                              id,
+                              pageId,
+                              key,
+                              filename,
+                              ctype,
+                              size,
+                              HexFormat.of().formatHex(md.digest()),
+                              s.user.id
+                            )
+                            _ <- audit.traverse_(_.log(
+                              s,
+                              "attachment.upload",
+                              "attachment",
+                              a.id,
+                              io.circe.Json.obj(
+                                "pageId" -> io.circe.Json.fromString(pageId.toString),
+                                "filename" -> io.circe.Json.fromString(a.filename),
+                                "size" -> io.circe.Json.fromLong(a.size)
+                              )
+                            ))
+                            _ <- indexer.traverse_(_.kick(a)) // 検索用に中の文字を取り出す（裏で）
+                            _ <- sbirds.observe.Metrics.count(
+                              "skiwi.attachments.uploaded",
+                              "type" -> ctype.takeWhile(_ != '/')
+                            )
+                            _ <- sbirds.observe.Metrics.add("skiwi.attachments.bytes", size)
+                            r <- Created(AttachmentDto(
+                              a.id,
+                              s"/api/attachments/${a.id}",
+                              a.filename,
+                              a.contentType,
+                              a.size,
+                              a.sha256
+                            ))
+                          } yield r,
+                          err(ErrorCode.AttachmentQuotaExceeded)
+                        )
+                    }
                   }
-                }
-              }.handleErrorWith {
-                // 上限を超えた（解析の途中で BodyLimit が止めた）
-                case e
-                    if Iterator.iterate(e)(_.getCause).takeWhile(_ != null).take(10).exists(_ eq
-                      TooLarge) =>
-                  err(ErrorCode.FileTooLarge)
               }
             }
+          }.handleErrorWith {
+            // 上限を超えた（解析の途中で BodyLimit が止めた）
+            case e
+                if Iterator.iterate(e)(_.getCause).takeWhile(_ != null).take(10).exists(_ eq
+                  TooLarge) =>
+              err(ErrorCode.FileTooLarge)
+          }
         }
     }
+  }
 
   private def withinQuota(wsId: UUID, size: Long): IO[Boolean] =
     if workspaceQuota <= 0 then IO.pure(true)

@@ -223,7 +223,7 @@ object Main extends IOApp.Simple {
         trash = new TrashRoutes(store, sess, audit, blobs, cfg.trashRetentionDays.days, collab.accessChanged)
         extra = new PageExtraRoutes(store, docs, ops, sess, audit, Some(autos))
         writer = new ContentWriter(docs, collab.injectUpdate)
-        importR = new ImportRoutes(store, new ImportStore(xa), writer, sess, audit, collab.accessChanged)
+        importR = new ImportRoutes(store, new ImportStore(xa), writer, sess, audit, collab.accessChanged, Some(attach))
         cssR = new CssRoutes(store, sess, audit)
         copyR =
           new PageCopyRoutes(store, attachSt, blobs, new AccessRequestStore(xa), ops, sess, audit, collab.accessChanged)

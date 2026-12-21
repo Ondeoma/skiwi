@@ -29,7 +29,9 @@ object Security {
   /** パスごとの本文の上限（None は各ルートに任せる）。サーバー（Ember）の既定には上限がないため、メモリを使い切らせないよう全体にかける。 */
   def bodyLimitFor(path: String): Option[Long] = {
     val MB = 1024L * 1024
-    if path.matches("/api/pages/[^/]+/attachments") then None // 添付ファイル（AttachmentRoutes が 100MB で制限）
+    if path.matches("/api/pages/[^/]+/attachments") ||
+      path.matches("/api/workspaces/[^/]+/import/pages/[^/]+/attachments")
+    then None // 添付ファイル（AttachmentRoutes が 100MB で制限）
     else if path.matches("/api/pages/[^/]+/import") then Some(64 * MB)
     else if path.startsWith("/api/") || path.startsWith("/mcp") then Some(16 * MB)
     else Some(1 * MB) // /auth・/oauth・/scim など

@@ -9,8 +9,9 @@
 
 1. ワークスペースを作る: `POST /api/workspaces` `{"name": "…"}`（返り値の `id`）
 2. ページを親から順に取り込む: `PUT /api/workspaces/{ws}/import/pages`（下記）
-3. 添付を上げる: `GET /api/workspaces/{ws}/import/pages/{ref}` で `pageId` と今ある添付を見て、ない分だけ
-   `POST /api/pages/{pageId}/attachments`（multipart、パート名 `file`）で上げる
+3. 添付を上げる: `GET /api/workspaces/{ws}/import/pages/{ref}` で今ある添付を見て、ない分だけ
+   `POST /api/workspaces/{ws}/import/pages/{ref}/attachments`（multipart、パート名 `file`）で上げる。
+   閲覧制限（`restrict`）を付けたページにも、制限によらず上げられる（トークンの持ち主が制限に入っていなくてよい）
 4. 添付を本文に埋め込むなら、本文つきでもう一度 2 を呼ぶ（本文の中の `attachment:名前` は、その時点の添付で解決する）
 5. 全部終わったら `POST /api/workspaces/{ws}/import/relink` で、あとから取り込んだページ・添付への参照を解決し直す
 
@@ -121,6 +122,16 @@ colors: #4C78A8, #F58518, #54A24B
 ```
 
 取り込んでいなければ 404 `SKIWI-2027`。`sha256` と比べれば、同じファイルを上げ直さずに済む。
+
+## POST /api/workspaces/{ws}/import/pages/{ref}/attachments
+
+multipart のパート名 `file`（1 ファイル）。返り値（201）:
+
+```json
+{ "id": "…", "url": "/api/attachments/…", "filename": "図.png", "contentType": "image/png", "size": 1234, "sha256": "…" }
+```
+
+取り込んでいない `ref` なら 404 `SKIWI-2027`。大きさの上限は、ふつうの添付と同じ（1 ファイル・ワークスペースの合計）。
 
 ## POST /api/workspaces/{ws}/import/relink
 

@@ -9,6 +9,10 @@ import org.http4s.*
 import org.http4s.circe.CirceEntityCodec.*
 import sbirds.auth.Crypto
 import skiwi.db.*
+import fs2.Stream
+import org.http4s.headers.`Content-Type`
+import org.http4s.multipart.{Multiparts, Part}
+import sbirds.storage.MemoryBlobStore
 
 import java.time.Instant
 import java.util.UUID
@@ -32,7 +36,14 @@ class ImportSpec extends DbSuite {
     val routes = new ApiRoutes(store, docs, ops, sess, audit, IO.unit).routes <+>
       new CommentRoutes(store, new CommentStore(xa), ops, sess, audit, new Mentions(store, ops, sess)).routes <+>
       new PageExtraRoutes(store, docs, ops, sess, audit).routes <+>
-      new ImportRoutes(store, new ImportStore(xa), writer, sess, audit).routes <+>
+      new ImportRoutes(
+        store,
+        new ImportStore(xa),
+        writer,
+        sess,
+        audit,
+        attach = Some(new AttachmentRoutes(store, new AttachmentStore(xa), Some(new MemoryBlobStore), sess))
+      ).routes <+>
       new OpsRoutes(ops, sess, audit).routes
     Env(store, routes.orNotFound)
   }
@@ -92,6 +103,61 @@ class ImportSpec extends DbSuite {
         .putHeaders(org.http4s.headers.Authorization(Credentials.Token(AuthScheme.Bearer, tok)))
         .withEntity(body)
     ).map(_.status)
+
+  private def uploadWithToken(tok: String, path: String, name: String): IO[(Status, Json)] =
+    Multiparts.forSync[IO].flatMap { mps =>
+      val part = Part.fileData[IO](
+        "file",
+        name,
+        Entity.stream(Stream.emits("秘密の鍵".getBytes("UTF-8")).covary[IO]),
+        `Content-Type`(MediaType.text.plain)
+      )
+      mps.multipart(Vector(part)).flatMap { mp =>
+        env.app.run(
+          Request[IO](Method.POST, Uri.unsafeFromString(path)).withEntity(mp).putHeaders(mp.headers)
+            .putHeaders(org.http4s.headers.Authorization(Credentials.Token(AuthScheme.Bearer, tok)))
+        ).flatMap(r => r.bodyText.compile.string.map(s => (r.status, parse(s).getOrElse(Json.Null))))
+      }
+    }
+
+  test("添付: 閲覧制限で自分が見られないページにも、取り込みの口なら管理者のトークンで上げられる") {
+    run {
+      for {
+        admin <- login("取り込み 添付管理者", List("skiwi-admins"))
+        user <- login("取り込み 添付一般")
+        mail = s"${UUID.randomUUID().toString.take(8)}@example.com"
+        _ <- login("鍵の 持ち主", email = Some(mail))
+        ws <- newWorkspace(admin)
+        _ <- call(
+          admin,
+          Method.PUT,
+          s"/api/workspaces/$ws/acl",
+          Some(Json.obj("defaultRole" -> "edit".asJson, "entries" -> Json.arr()))
+        )
+        at <- token(admin)
+        ut <- token(user)
+        (_, r) <- put(
+          admin,
+          ws,
+          Json.obj("ref" -> "key".asJson, "title" -> "鍵".asJson, "restrict" -> Json.obj("view" -> List(mail).asJson))
+        )
+        pageId = r.hcursor.get[UUID]("pageId").toOption.get
+        // 今までの口では、見られないページには上げられない
+        (st0, _) <- uploadWithToken(at, s"/api/pages/$pageId/attachments", "a.txt")
+        _ = assertEquals(st0, Status.NotFound)
+        (st, a) <- uploadWithToken(at, s"/api/workspaces/$ws/import/pages/key/attachments", "id_rsa.txt")
+        _ = assertEquals(st, Status.Created, a.noSpaces)
+        _ = assertEquals(a.hcursor.get[String]("filename").toOption, Some("id_rsa.txt"))
+        _ = assert(a.hcursor.get[String]("sha256").toOption.exists(_.length == 64), a.noSpaces)
+        (ng, _) <- uploadWithToken(ut, s"/api/workspaces/$ws/import/pages/key/attachments", "b.txt")
+        _ = assertEquals(ng, Status.Forbidden)
+        (nf, _) <- uploadWithToken(at, s"/api/workspaces/$ws/import/pages/none/attachments", "c.txt")
+        _ = assertEquals(nf, Status.NotFound)
+        (_, got) <- call(admin, Method.GET, s"/api/workspaces/$ws/import/pages/key")
+        _ = assertEquals(got.hcursor.downField("attachments").focus.flatMap(_.asArray).map(_.size), Some(1))
+      } yield ()
+    }
+  }
 
   test("API トークン: 持ち主が管理者なら使える・管理者でなければ 403") {
     run {
