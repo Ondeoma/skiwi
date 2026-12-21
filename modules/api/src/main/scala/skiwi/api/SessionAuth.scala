@@ -85,6 +85,12 @@ final class SessionAuth(store: Store, ops: OpsStore, cfg: ApiConfig, mcp: Option
   def sessionFor(userId: java.util.UUID): IO[Option[AuthSession]] =
     store.userWithGroups(userId).map(_.map((u, gs) => AuthSession(u, gs, isAdmin(u, gs))))
 
+  /**
+   * トークンの持ち主が管理者（ADMIN_GROUPS のグループにいる人. エージェント専用アカウントは除く）か.
+   * トークンのセッションは isAdmin を付けないので、トークンで使ってよい管理の口（取り込みなど）はこれで確かめる.
+   */
+  def holderIsAdmin(s: AuthSession): Boolean = isAdmin(s.user, s.groups)
+
   def adminGroups: Set[String] = cfg.adminGroups
   def cookieSecure: Boolean = cfg.cookieSecure
 

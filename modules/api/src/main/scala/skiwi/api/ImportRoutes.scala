@@ -114,9 +114,15 @@ final class ImportRoutes(protected val store: Store,
   private val MaxBlocks = 20000
   private val MaxComment = 10000
 
-  /** 管理者で、ワークスペースを編集できるときだけ. */
+  /**
+   * 管理者で、ワークスペースを編集できるときだけ. スクリプトから呼ぶので、管理者の書き込みできる API トークンでも使える
+   * （トークンのセッションは管理者の権限を持たないので、持ち主が管理者かを見る. ワークスペースの権限は持ち主のものを見る）.
+   */
   private def withImport(req: Request[IO], ws: UUID)(f: AuthSession => IO[Response[IO]]): IO[Response[IO]] =
-    admin(req)(s => checkWs(s, ws, Role.Edit)((_, _) => f(s)))
+    authed(req) { s =>
+      if s.isAdmin || sessions.holderIsAdmin(s) then checkWs(s, ws, Role.Edit)((_, _) => f(s))
+      else err(ErrorCode.AdminOnly)
+    }
 
   private def getImportPage(req: Request[IO], ws: UUID, ref: String): IO[Response[IO]] =
     withImport(req, ws) { _ =>

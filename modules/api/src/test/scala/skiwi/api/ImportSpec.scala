@@ -32,7 +32,8 @@ class ImportSpec extends DbSuite {
     val routes = new ApiRoutes(store, docs, ops, sess, audit, IO.unit).routes <+>
       new CommentRoutes(store, new CommentStore(xa), ops, sess, audit, new Mentions(store, ops, sess)).routes <+>
       new PageExtraRoutes(store, docs, ops, sess, audit).routes <+>
-      new ImportRoutes(store, new ImportStore(xa), writer, sess, audit).routes
+      new ImportRoutes(store, new ImportStore(xa), writer, sess, audit).routes <+>
+      new OpsRoutes(ops, sess, audit).routes
     Env(store, routes.orNotFound)
   }
 
@@ -77,6 +78,40 @@ class ImportSpec extends DbSuite {
         ws <- newWorkspace(user)
         (st, _) <- put(user, ws, Json.obj("ref" -> "1".asJson, "title" -> "x".asJson))
         _ = assertEquals(st, Status.Forbidden)
+      } yield ()
+    }
+  }
+
+  private def token(cookie: String, scope: String = "write"): IO[String] =
+    call(cookie, Method.POST, "/api/tokens", Some(Json.obj("name" -> "取り込み".asJson, "scope" -> scope.asJson)))
+      .map(_._2.hcursor.get[String]("token").toOption.get)
+
+  private def withToken(tok: String, method: Method, path: String, body: Json): IO[Status] =
+    env.app.run(
+      Request[IO](method, Uri.unsafeFromString(path))
+        .putHeaders(org.http4s.headers.Authorization(Credentials.Token(AuthScheme.Bearer, tok)))
+        .withEntity(body)
+    ).map(_.status)
+
+  test("API トークン: 持ち主が管理者なら使える・管理者でなければ 403") {
+    run {
+      for {
+        admin <- login("取り込み トークン管理者", List("skiwi-admins"))
+        user <- login("取り込み トークン一般")
+        ws <- newWorkspace(admin)
+        _ <- call(
+          admin,
+          Method.PUT,
+          s"/api/workspaces/$ws/acl",
+          Some(Json.obj("defaultRole" -> "edit".asJson, "entries" -> Json.arr()))
+        )
+        at <- token(admin)
+        ut <- token(user)
+        page = Json.obj("ref" -> "tok".asJson, "title" -> "トークンで".asJson)
+        ok <- withToken(at, Method.PUT, s"/api/workspaces/$ws/import/pages", page)
+        _ = assertEquals(ok, Status.Ok)
+        ng <- withToken(ut, Method.PUT, s"/api/workspaces/$ws/import/pages", page)
+        _ = assertEquals(ng, Status.Forbidden)
       } yield ()
     }
   }
