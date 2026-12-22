@@ -80,7 +80,11 @@ object Api extends sbirds.web.ApiBase {
       as[Json](j).hcursor.get[Option[String]]("avatarUrl").toOption.flatten
     )
 
-  def deleteAvatar(): Future[Unit] = delete("/api/me/avatar")
+  /** 外したあとに出すアイコンの URL（sruru と連携しているときは IdP のアイコン. それ以外は無し）. */
+  def deleteAvatar(): Future[Option[String]] =
+    call(dom.HttpMethod.DELETE, "/api/me/avatar", None).map(j =>
+      as[Json](j).hcursor.get[Option[String]]("avatarUrl").toOption.flatten
+    )
 
   def workspaces(): Future[List[Workspace]] = get[List[Workspace]]("/api/workspaces")
 

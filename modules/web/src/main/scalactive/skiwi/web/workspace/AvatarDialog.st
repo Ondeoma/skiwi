@@ -49,7 +49,9 @@ def run(s: State, p: Props)(op: => Future[Option[String]]): Unit = {
 
 def save(s: State, p: Props): Unit = s.picked.v.foreach(b => run(s, p)(Api.setAvatar(b)))
 
-def remove(s: State, p: Props): Unit = run(s, p)(Api.deleteAvatar().map(_ => None))
+def remove(s: State, p: Props): Unit = run(s, p)(Api.deleteAvatar())
+
+def synced = Store.me.v.exists(_.avatarSynced)
 
 def onKey(p: Props, e: dom.Event): Unit = if (e.asInstanceOf[dom.KeyboardEvent].key == "Escape") p.onClose(())
 
@@ -68,6 +70,7 @@ def shownUrl(s: State): Option[String] = s.preview.v.orElse(Store.me.v.flatMap(_
           <button type="button" data-testid="avatar-pick" @click="s.fileEl.foreach(_.click())">画像を選ぶ…</button>
           <input ref="s.fileEl" type="file" accept="image/*" hidden data-testid="avatar-file" @change="onPick(s, event)">
           <p class="note">真ん中を正方形に切り抜いて、小さくしてから保存します。アイコンは同じ {{ AppNames.self }} を使うほかの人にも見えます。</p>
+          <p v-if="synced" class="note" data-testid="avatar-synced">このアイコンは sruru と連携しています。変えると sruru とほかのサービスのアイコンも変わります。</p>
           <button v-if="Store.me.v.exists(_.avatarUrl.isDefined) && s.picked.v.isEmpty" type="button" class="link danger" :disabled="s.busy.v" data-testid="avatar-remove" @click="remove(s, props)">アイコンを外す</button>
         </div>
       </div>

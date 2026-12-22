@@ -133,6 +133,13 @@ final class OpsStore(xa: Transactor[IO], onNotified: List[Notified] => IO[Unit] 
           returning updated_at""".query[Instant].unique
   )
 
+  /**
+   * アイコンを sruru に送ったあと（連携中）: IdP のアイコンの URL（app_user.avatar_url）に版を付け直し、新しい URL を返す.
+   * sruru の画像の URL は変わらず、ブラウザに数分控えられるので、上げ直した直後にほかの人の画面でもすぐ新しい画像を出すため.
+   * avatar_url が無い人はそのまま（None）.
+   */
+  def bustPicture(userId: UUID, at: Instant): IO[Option[String]] = tx(sbirds.db.IdpAvatar.bustUrl(userId, at))
+
   def deleteAvatar(userId: UUID): IO[Boolean] =
     tx(sql"delete from user_avatar where user_id = $userId".update.run.map(_ > 0))
 

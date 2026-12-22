@@ -200,6 +200,8 @@ object Main extends IOApp.Simple {
         )
         // IdP（sruru）で使えなくなった利用者を止める（知らせの受け口と、1 日 1 回の照らし合わせ. OIDC を使うときだけ）
         directory = new IdpDirectory(http, cfg.oidc)
+        // アイコンの sruru との連携（sruru のアプリの設定を定期的に読む. OIDC なしなら常に無効）
+        avatarSync = new sbirds.http.AvatarSync(directory)
         idpEvents = new IdpUserEvents(
           store,
           collab.accessChanged,
@@ -296,7 +298,9 @@ object Main extends IOApp.Simple {
           // 保存した連携のトークンが、連携を始めた利用者のものかを確かめる（別のアカウントで許可されたものを消す）
           integR.accountCheck(lock)
         ) ++ Option.when(blobs.isDefined)(indexer.loop) :+
-          UserReconciler.optional(oidc, http, lock, idpEvents)(store.oidcSubs)
+          UserReconciler.optional(oidc, http, lock, idpEvents)(store.oidcSubs) :+
+          // 表示の URL は読むたびに組むので、切り替えのときに書き換えるものはない
+          avatarSync.poll()()
         _ <- loops.traverse_(_.background)
         health = healthRoutes(xa, cluster.map(_.self)) <+> clientConfigRoutes(cfg)
         traced <- HttpTelemetry.middleware(tracedPaths)
@@ -322,7 +326,7 @@ object Main extends IOApp.Simple {
                 search.routes <+> new ContentEditRoutes(store, ops, sess, audit, writer).routes <+> importR.routes <+>
                 attach.routes <+> shareR.routes <+> trash.routes <+> extra.routes <+> commentR.routes <+>
                 cssR.routes <+> copyR.routes <+> bulkR.routes <+> lockR.routes <+> autoR.routes <+> inboundR.routes <+>
-                formR.routes <+> unfurlR.routes <+> integR.routes <+> new AvatarRoutes(ops, sess).routes <+>
+                formR.routes <+> unfurlR.routes <+> integR.routes <+> new AvatarRoutes(ops, sess, avatarSync).routes <+>
                 oauthR.routes <+> backupR.routes <+> hookR.routes <+> dbR.routes <+> collab.routes(wsb) <+>
                 scim.fold(HttpRoutes.empty[IO])(_.routes)
             // MCP（/mcp）。ツールは REST API を同じトークンで内部から呼ぶ

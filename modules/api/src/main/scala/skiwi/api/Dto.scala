@@ -34,7 +34,9 @@ final case class MeDto(
   /** アイコンがあれば、その URL（更新日時の版付き） */
   avatarUrl: Option[String],
   /** sbirds のアプリの表示名（slug → 名前. 自身は "_self". Cookie のセッションのときだけ） */
-  appNames: Map[String, String] = Map.empty) derives Encoder.AsObject
+  appNames: Map[String, String] = Map.empty,
+  /** アイコンを sruru と連携している（変えると sruru とほかのサービスのアイコンも変わる） */
+  avatarSynced: Boolean = false) derives Encoder.AsObject
 
 final case class WorkspaceDto(id: UUID, name: String, role: Role, favorite: Boolean = false) derives Encoder.AsObject
 final case class FavoriteDto(favorite: Boolean) derives Encoder.AsObject, Decoder

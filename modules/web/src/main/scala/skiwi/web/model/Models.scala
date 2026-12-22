@@ -6,14 +6,18 @@ import io.circe.*
 
 // 画面全体で使う API の型. 画面ごとの型は、その画面の XxxApi に置く.
 
-/** avatarUrl: アイコンを設定していれば、その URL / appNames: sbirds のアプリの表示名（slug → 名前. 自身は "_self"） */
+/**
+ * avatarUrl: アイコンを設定していれば、その URL / appNames: sbirds のアプリの表示名（slug → 名前. 自身は "_self"）
+ * avatarSynced: アイコンを sruru と連携している（変えると sruru とほかのサービスのアイコンも変わる）
+ */
 final case class Me(id: String,
                     name: String,
                     email: Option[String] = None,
                     groups: List[String] = Nil,
                     isAdmin: Boolean = false,
                     avatarUrl: Option[String] = None,
-                    appNames: Map[String, String] = Map.empty) derives Codec.AsObject
+                    appNames: Map[String, String] = Map.empty,
+                    avatarSynced: Boolean = false) derives Codec.AsObject
 
 /** role: view / edit */
 final case class Workspace(id: String, name: String, role: String, favorite: Boolean = false) derives Codec.AsObject

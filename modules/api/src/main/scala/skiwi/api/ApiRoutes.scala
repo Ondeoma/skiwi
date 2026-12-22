@@ -58,7 +58,16 @@ final class ApiRoutes(protected val store: Store,
   private def getMe(req: Request[IO]): IO[Response[IO]] =
     authed(req)(s =>
       (AvatarRoutes.urls(ops, List(s.user.id)), sessions.appNames(req)).flatMapN((av, names) =>
-        Ok(MeDto(s.user.id, s.user.name, s.user.email, s.groups.map(_.name), s.isAdmin, av.get(s.user.id), names))
+        Ok(MeDto(
+          s.user.id,
+          s.user.name,
+          s.user.email,
+          s.groups.map(_.name),
+          s.isAdmin,
+          av.get(s.user.id),
+          names,
+          sbirds.db.IdpAvatar.synced
+        ))
       )
     )
 

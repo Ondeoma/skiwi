@@ -560,6 +560,10 @@
            "type": "string",
            "nullable": true,
            "description": "アイコンの URL（設定していなければ null）"
+          },
+          "avatarSynced": {
+           "type": "boolean",
+           "description": "アイコンを sruru と連携している（変えると sruru とほかのサービスのアイコンも変わる）"
           }
          }
         }
@@ -585,7 +589,7 @@
     ],
     "summary": "自分のアイコンを設定する",
     "parameters": [],
-    "description": "本文は画像そのもの（Content-Type は image/png・image/jpeg・image/webp）。200KB まで。画面では正方形に切り抜いて 256px に縮めてから送る。",
+    "description": "本文は画像そのもの（Content-Type は image/png・image/jpeg・image/webp）。200KB まで。画面では正方形に切り抜いて 256px に縮めてから送る。sruru と連携しているときは、skiwi に保存せず sruru のアイコンにする（返す URL は IdP のアイコン）。",
     "responses": {
      "200": {
       "description": "成功",

@@ -46,9 +46,10 @@ def op(method, path, tag, summary, params=(), body=None, resp=None, status="200"
     paths.setdefault(path, {})[method] = o
 
 op("get", "/api/me", "ユーザー", "自分の情報", resp=S(id=UUID, name=STR, email={**STR, "nullable": True}, groups=arr(STR), isAdmin=BOOL,
-   avatarUrl={**STR, "nullable": True, "description": "アイコンの URL（設定していなければ null）"}))
+   avatarUrl={**STR, "nullable": True, "description": "アイコンの URL（設定していなければ null）"},
+   avatarSynced={**BOOL, "description": "アイコンを sruru と連携している（変えると sruru とほかのサービスのアイコンも変わる）"}))
 op("put", "/api/me/avatar", "ユーザー", "自分のアイコンを設定する", resp=S(avatarUrl=STR),
-   desc="本文は画像そのもの（Content-Type は image/png・image/jpeg・image/webp）。200KB まで。画面では正方形に切り抜いて 256px に縮めてから送る。")
+   desc="本文は画像そのもの（Content-Type は image/png・image/jpeg・image/webp）。200KB まで。画面では正方形に切り抜いて 256px に縮めてから送る。sruru と連携しているときは、skiwi に保存せず sruru のアイコンにする（返す URL は IdP のアイコン）。")
 op("delete", "/api/me/avatar", "ユーザー", "自分のアイコンを外す", resp=S(avatarUrl={**STR, "nullable": True}))
 op("get", "/api/users/{userId}/avatar", "ユーザー", "ユーザーのアイコンの画像", [P("userId", "ユーザーID", UUID)],
    desc="アイコンがなければ 404。`?v=`（版）付きの URL は長くキャッシュしてよい。")

@@ -96,6 +96,7 @@ enum ErrorCode(val code: String, val status: Int, val message: String) extends s
   case AvatarUnsupportedType extends ErrorCode("SKIWI-5004", 415, "PNG・JPEG・WebP の画像を送ってください")
   case AvatarTooLarge extends ErrorCode("SKIWI-5005", 413, "画像が大きすぎます")
   case AvatarUnreadable extends ErrorCode("SKIWI-5006", 400, "画像として読めません")
+  case AvatarSyncNoAccount extends ErrorCode("SKIWI-5007", 400, "アイコンは sruru と連携しています。sruru のアカウントがないため変えられません")
   case BackupScheduleInvalid extends ErrorCode("SKIWI-5101", 400, "時刻は0〜23、残す世代は1〜90にしてください")
   case BackupStorageNotConfigured extends ErrorCode("SKIWI-5102", 409, "オブジェクトストレージ（S3）が設定されていません")
   case BackupAlreadyRunning extends ErrorCode("SKIWI-5103", 409, "実行中のバックアップがあります")
