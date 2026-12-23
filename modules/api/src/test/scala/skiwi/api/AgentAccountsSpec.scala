@@ -33,7 +33,13 @@ class AgentAccountsSpec extends DbSuite {
     val audit = new Audit(ops)
     val rest = new ApiRoutes(store, docs, ops, sess, audit, IO.unit).routes <+>
       new OpsRoutes(ops, sess, audit).routes
-    val routes = rest <+> new McpRoutes(rest, sess, "https://skiwi.example.com").routes
+    val routes = rest <+> new McpRoutes(
+      rest,
+      sess,
+      "https://skiwi.example.com",
+      sbirds.mcp.McpUploads.Keys.of(DbSuite.box.encrypt, DbSuite.box.decrypt),
+      10L * 1024 * 1024
+    ).routes
     val app = cats.data.Kleisli { (req: Request[IO]) =>
       routes.orNotFound.run(req).recoverWith { case ReadOnlyTokenError => IO.pure(Response[IO](Status.Forbidden)) }
     }

@@ -44,7 +44,13 @@ class McpSpec extends DbSuite {
         audit,
         new ContentWriter(docs, (id, u) => docs.appendUpdate(id, u))
       ).routes
-    val routes = rest <+> new McpRoutes(rest, sess, publicUrl).routes
+    val routes = rest <+> new McpRoutes(
+      rest,
+      sess,
+      publicUrl,
+      sbirds.mcp.McpUploads.Keys.of(DbSuite.box.encrypt, DbSuite.box.decrypt),
+      10L * 1024 * 1024
+    ).routes
     val app = cats.data.Kleisli { (req: Request[IO]) =>
       routes.orNotFound.run(req).recoverWith { case ReadOnlyTokenError => IO.pure(Response[IO](Status.Forbidden)) }
     }

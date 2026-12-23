@@ -11,7 +11,7 @@ import io.circe.syntax.*
 import org.http4s.*
 import org.http4s.dsl.Http4sDsl
 import org.http4s.headers.Authorization
-import sbirds.mcp.{McpCaller, McpContent, McpServer, McpTool}
+import sbirds.mcp.{McpCaller, McpContent, McpServer, McpTool, McpUploads}
 import sbirds.mcp.McpSchema.{bool, int, need, obj, s, str, strs, withArgs}
 
 import java.util.UUID
@@ -26,14 +26,22 @@ import java.util.UUID
 final class McpRoutes(api: HttpRoutes[IO],
                       sessions: SessionAuth,
                       publicUrl: String,
+                      uploadKeys: McpUploads.Keys,
+                      maxUploadBytes: Long,
                       oauth: Option[McpServer.OAuthResource] = None)
   extends Http4sDsl[IO] {
 
   // POST /mcp（JSON-RPC）と GET・DELETE /mcp（405）は sbirds.mcp.McpServer
-  lazy val routes: HttpRoutes[IO] = McpServer.routes(host)
+  lazy val routes: HttpRoutes[IO] = McpServer.routes(host) <+> uploads.routes
 
   private val base = publicUrl.stripSuffix("/")
   private val markdown = MarkdownExport(u => if u.startsWith("/") then base + u else u, _ => "（ホワイトボード）")
+
+  /** ファイルを上げる（base64 か、券で受ける口 PUT /mcp/uploads）. */
+  private val uploads = new McpUploads(api, s"$base/mcp/uploads", uploadKeys, maxUploadBytes)((_, j) =>
+    s"添付しました: ${s(j, "filename")}（${j.hcursor.get[Long]("size").getOrElse(0L)} バイト）\n" +
+      s"本文に書くときの Markdown: ${McpUploads.markdown(s(j, "filename"), s(j, "url"), s(j, "contentType"))}"
+  )
 
   // ------------------------------------------------------------------ ツール
 
@@ -206,6 +214,18 @@ final class McpRoutes(api: HttpRoutes[IO],
             val uri = path("api", "attachments", id)
             call.download(uri).map(_.map(f => McpContent.file(f, s"$base${uri.renderString}")))
         }
+    },
+    Tool(
+      "add_attachment",
+      "ページにファイルを添付する（画像・PDF・Office 文書など）。" + McpUploads.Help +
+        "添付しただけでは本文に出ないので、返ってきた Markdown（画像は ![名前](URL) だけの行にする）を append_to_page などで本文に書く。",
+      schema(List("pageId", "name"), (pageIdP :: McpUploads.props)*),
+      readOnly = false
+    ) {
+      (call, a) =>
+        needId(a, "pageId").withArgs(id =>
+          uploads.run(call, a, McpUploads.Target(path("api", "pages", id, "attachments")))
+        )
     },
     Tool("get_backlinks", "このページへリンクしているページの一覧。", schema(List("pageId"), pageIdP), readOnly = true) {
       (call, a) =>
@@ -477,6 +497,7 @@ final class McpRoutes(api: HttpRoutes[IO],
       maxBatch = 50,
       readOnlyDenied = "読み取り専用の API トークンでは変更できません",
       hideDenied = false,
+      maxBodyBytes = Some(McpCaller.MaxBodyBytesWithFiles),
       parallelReads = 4, // 変更するツールを含まないバッチは 4 件ずつ並行して処理する
       oauth = oauth
     )
@@ -490,6 +511,7 @@ final class McpRoutes(api: HttpRoutes[IO],
       "skiwi（チーム向けの Wiki）のワークスペース・ページ・コメント・データベースを読み書きするツールです。" +
         "ページは search か list_workspaces → list_pages で探し、get_page で本文を読みます。本文は Markdown で書き換えられます。" +
         "本文の画像・添付の中身は get_attachment で読みます（URL をそのまま開いても、ログインが要るので読めません）。" +
+        "ファイルは add_attachment で添付し、返ってきた Markdown を本文に書きます。" +
         "権限はこの API トークンの持ち主と同じで、読み取り専用のトークンでは変更できません。"
   }
 }

@@ -487,7 +487,8 @@ AI エージェントの [skakapo](https://github.com/Ondeoma/skakapo) のよう
 ```bash
 claude mcp add --transport http skiwi https://skiwi.example.com/mcp --header "Authorization: Bearer skiwi_..."   # Claude Code の例
 ```
-- ツール: `get_me`・`list_workspaces`・`list_pages`（親子を字下げした一覧）・`search`・`get_page`（本文を Markdown で）・`get_backlinks`・
+- ツール: `get_me`・`list_workspaces`・`list_pages`（親子を字下げした一覧）・`search`・`get_page`（本文を Markdown で）・
+  `get_attachment`・`add_attachment`（添付する。小さなファイルは base64、大きなファイルは返ってくる curl で `PUT /mcp/uploads` に送る）・`get_backlinks`・
   `create_page`（本文は Markdown）・`replace_page_content`・`append_to_page`・`replace_section`（見出しの節）・
   `update_page`（タイトル・アイコン・状態）・`move_page`・`delete_page`（ゴミ箱へ）・`set_labels`・
   `list_comments`・`add_comment`・`get_database`・`add_database_rows`・`update_item_values`・`list_my_tasks`

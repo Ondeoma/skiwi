@@ -36,7 +36,14 @@ class SearchAttachmentSpec extends DbSuite {
     val blobs = new MemoryBlobStore
     val rest = new SearchRoutes(store, new SearchStore(xa), sess).routes <+>
       new AttachmentRoutes(store, new AttachmentStore(xa), Some(blobs), sess, maxBytes = 1024).routes
-    val app = (rest <+> new McpRoutes(rest, sess, "https://skiwi.example.com").routes).orNotFound
+    val app =
+      (rest <+> new McpRoutes(
+        rest,
+        sess,
+        "https://skiwi.example.com",
+        sbirds.mcp.McpUploads.Keys.of(DbSuite.box.encrypt, DbSuite.box.decrypt),
+        10L * 1024 * 1024
+      ).routes).orNotFound
     Env(store, new DocStore(xa), blobs, app, ops)
   }
 
@@ -301,6 +308,77 @@ class SearchAttachmentSpec extends DbSuite {
         big <- upload(ot, p.id, "big.bin", "application/octet-stream", Array.fill[Byte](4096)(1))
         _ = assertEquals(big.status, Status.PayloadTooLarge)
         _ = assertEquals(env.blobs.keys.count(_.startsWith(s"pages/${p.id}/")), 2) // 失敗分は保存されない
+      } yield ()
+    }
+  }
+
+  /** ツールが返した curl の券で、受け口に中身を送る. */
+  private def putByTicket(app: HttpApp[IO], text: String, body: Array[Byte]): IO[(Status, String)] = {
+    val ticket = "X-Upload-Ticket: ([^']+)'".r.findFirstMatchIn(text).getOrElse(fail(text)).group(1)
+    app.run(
+      Request[IO](Method.PUT, Uri.unsafeFromString("/mcp/uploads"))
+        .withEntity(body)(using EntityEncoder.byteArrayEncoder)
+        .putHeaders("X-Upload-Ticket" -> ticket)
+    ).flatMap(r => r.bodyText.compile.string.map((r.status, _)))
+  }
+
+  test("MCP の add_attachment: base64 でも、券（PUT /mcp/uploads）でも添付できる. 見るだけの人・読み取り専用のトークンでは断る") {
+    run {
+      def tool(key: String, name: String, args: Json): IO[(Boolean, String)] =
+        env.app.run(
+          Request[IO](Method.POST, Uri.unsafeFromString("/mcp")).withEntity(Json.obj(
+            "jsonrpc" -> Json.fromString("2.0"),
+            "id" -> Json.fromInt(1),
+            "method" -> Json.fromString("tools/call"),
+            "params" -> Json.obj("name" -> Json.fromString(name), "arguments" -> args)
+          )).putHeaders("Authorization" -> s"Bearer $key")
+        ).flatMap(_.as[Json]).map { j =>
+          val c = j.hcursor.downField("result")
+          (
+            c.get[Boolean]("isError").getOrElse(true),
+            c.downField("content").downArray.get[String]("text").getOrElse(j.noSpaces)
+          )
+        }
+      def key(s: AuthSession, scope: String): IO[String] = {
+        val raw = "skiwi_" + Crypto.randomToken()
+        env.ops.createToken(s.user.id, "mcp", Crypto.sha256(raw), scope, None).as(raw)
+      }
+      def args(p: UUID, kv: (String, String)*) =
+        Json.obj((("pageId" -> p.toString) :: kv.toList).map((k, v) => k -> Json.fromString(v))*)
+      for {
+        (owner, _) <- user("owner")
+        (viewer, _) <- user("viewer")
+        ws <- env.store.createWorkspace("添付", owner.user.id)
+        p <- env.store.createPage(ws.id, None, Placement.Last, "資料", None, owner.user.id).map(_.toOption.get)
+        _ <- env.store.setPageAcl(
+          p.id,
+          PageAcl(true, List(AclEntry(Principal(PrincipalType.User, viewer.user.id), Role.View)))
+        )
+        k <- key(owner, "write")
+        // base64
+        b64 = java.util.Base64.getEncoder.encodeToString("手順".getBytes(StandardCharsets.UTF_8))
+        a <- tool(k, "add_attachment", args(p.id, "name" -> "手順.txt", "data" -> b64, "contentType" -> "text/plain"))
+        _ = assert(!a._1 && a._2.contains("[手順.txt](/api/attachments/"), a._2)
+        // 券
+        c <- tool(k, "add_attachment", args(p.id, "name" -> "画面.png"))
+        _ = assert(!c._1 && c._2.contains("https://skiwi.example.com/mcp/uploads"), c._2)
+        up <- putByTicket(env.app, c._2, Array[Byte](1, 2, 3))
+        _ = assertEquals(up._1, Status.Created, up._2)
+        _ = assert(up._2.contains("![画面.png](/api/attachments/"), up._2)
+        read <- tool(k, "get_attachment", Json.obj("id" -> Json.fromString(up._2)))
+        _ = assert(!read._1 && read._2.contains("画面.png"), read._2)
+        // 大きすぎる（このテストの上限は 1024 バイト. REST の側で断る）
+        big <- putByTicket(env.app, c._2, Array.fill[Byte](2000)(1))
+        _ = assertEquals(big._1, Status.PayloadTooLarge, big._2)
+        // 見るだけの人は、券は受け取れても上げられない. 読み取り専用のトークンでは呼べない
+        vk <- key(viewer, "write")
+        v <- tool(vk, "add_attachment", args(p.id, "name" -> "x.txt"))
+        denied <- putByTicket(env.app, v._2, Array[Byte](1))
+        _ = assertEquals(denied._1, Status.Forbidden, denied._2)
+        rk <- key(owner, "read")
+        ro <- tool(rk, "add_attachment", args(p.id, "name" -> "x.txt"))
+        _ = assert(ro._1, ro._2)
+        _ = assertEquals(env.blobs.keys.count(_.startsWith(s"pages/${p.id}/")), 2)
       } yield ()
     }
   }

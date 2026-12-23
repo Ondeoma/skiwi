@@ -128,6 +128,7 @@ object Main extends IOApp.Simple {
         // MCP の OAuth（sruru が resource を指定されて出した JWT）. リソースの URL は sruru のアプリの「MCP のリソースの URL」と同じ値
         mcpResource = cfg.publicUrl.stripSuffix("/") + "/mcp"
         sess = new SessionAuth(store, ops, cfg.api, oidc.map(new sbirds.auth.McpAccessTokens(_, mcpResource)))
+        uploadKeys = sbirds.mcp.McpUploads.Keys.of(box.encrypt, box.decrypt)
         mcpOAuth = cfg.oidc.map(o =>
           sbirds.mcp.McpServer.OAuthResource(mcpResource, o.issuer, List("skiwi:read", "skiwi:write"))
         )
@@ -330,7 +331,8 @@ object Main extends IOApp.Simple {
                 oauthR.routes <+> backupR.routes <+> hookR.routes <+> dbR.routes <+> collab.routes(wsb) <+>
                 scim.fold(HttpRoutes.empty[IO])(_.routes)
             // MCP（/mcp）。ツールは REST API を同じトークンで内部から呼ぶ
-            val backend = rest <+> new McpRoutes(rest, sess, cfg.publicUrl, mcpOAuth).routes
+            val backend = rest <+>
+              new McpRoutes(rest, sess, cfg.publicUrl, uploadKeys, cfg.maxUploadBytes, mcpOAuth).routes
             val all = spaR.fold(backend)(backend <+> _)
             traced(Security.headers(cfg.publicUrl)(errors(Security.bodyLimit(Security.csrf(
               cfg.publicUrl,
