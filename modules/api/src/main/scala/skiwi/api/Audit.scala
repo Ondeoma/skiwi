@@ -12,7 +12,7 @@ final class Audit(ops: OpsStore) {
   def log(s: AuthSession, action: String, targetType: String, targetId: Any, detail: Json = Json.obj()): IO[Unit] = {
     val d = s.via match {
       case AuthVia.Token(id, _) => detail.deepMerge(Json.obj("tokenId" -> id.toString.asJson))
-      case AuthVia.Session => detail
+      case AuthVia.Session | AuthVia.System => detail
     }
     write(AuditEvent(
       Some(s.user.id),

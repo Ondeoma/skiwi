@@ -200,7 +200,7 @@ class CommentSpec extends DbSuite {
         assertEquals(byId(o.user.id.toString), ("edit", "ワークスペースの共有設定（個別の共有）"))
         assertEquals(byId(g.user.id.toString), ("edit", s"親ページ「親」の共有設定（グループ「$grp」）"))
         assertEquals(byId(v.user.id.toString), ("view", "このページの共有設定（個別の共有）"))
-        assertEquals(byId(a.user.id.toString), ("edit", "管理者"))
+        assert(!byId.contains(a.user.id.toString)) // 共有されていない管理者には見えない
       }
     }
   }

@@ -157,7 +157,16 @@ class StoreSpec extends DbSuite {
         bAdmin <- store.pageAccess(b.id, admin)
         _ = assertEquals(bHidden, None)
         _ = assertEquals(bOwner, None) // 継承停止ページはワークスペース権限も及ばない（APIは設定者本人を自動でEditに追加する）
-        _ = assertEquals(bAdmin.map(_._2), Some(Role.Edit))
+        // 管理者も、共有されていなければ見えない. サーバー自身（定期バックアップ）だけがすべてを扱える
+        _ = assertEquals(bAdmin, None)
+        aAdmin <- store.pageAccess(a.id, admin)
+        _ = assertEquals(aAdmin, None)
+        adminWs <- store.listWorkspaces(admin)
+        _ = assert(!adminWs.exists(_._1.id == ws.id))
+        adminPages <- store.listPages(ws.id, admin)
+        _ = assertEquals(adminPages, Nil)
+        system <- store.pageAccess(b.id, admin.copy(isAdmin = false, via = AuthVia.System))
+        _ = assertEquals(system.map(_._2), Some(Role.Edit))
       } yield ()
     }
   }

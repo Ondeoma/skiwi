@@ -34,7 +34,30 @@ final case class OAuthClientSettings(clientId: String,
                                      name: String,
                                      connections: Int = 0) derives Codec.AsObject
 
+/** ワークスペース（visible: 自分にも通常の画面で見えるか） */
+final case class AdminWorkspace(id: String,
+                                name: String,
+                                defaultRole: Option[String],
+                                createdBy: Option[String],
+                                people: Int,
+                                groups: Int,
+                                editors: Int,
+                                restrictedPages: Int,
+                                visible: Boolean) derives Codec.AsObject
+
+/** 個別の共有設定があるページ */
+final case class AdminPage(id: String, title: String, icon: Option[String], inherit: Boolean, entries: Int)
+  derives Codec.AsObject
+
 object AdminApi {
+
+  /** すべてのワークスペース（共有されていないものも） */
+  def workspaces(): Future[List[AdminWorkspace]] = Api.get[List[AdminWorkspace]]("/api/admin/workspaces")
+
+  def restrictedPages(wsId: String): Future[List[AdminPage]] =
+    Api.get[List[AdminPage]](s"/api/admin/workspaces/${Api.seg(wsId)}/pages")
+
+  def stopShare(pageId: String): Future[Unit] = Api.delete(s"/api/admin/shares/${Api.seg(pageId)}")
 
   def shares(): Future[List[AdminShare]] = Api.get[List[AdminShare]]("/api/admin/shares")
 

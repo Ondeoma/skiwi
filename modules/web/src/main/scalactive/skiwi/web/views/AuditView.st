@@ -1,4 +1,5 @@
 <script lang="scala">
+import skiwi.web.admin.AdminTabs
 import skiwi.shared.*
 import skiwi.web.{Api, Fmt}
 
@@ -18,6 +19,7 @@ val PageSize = 100
 val labels: Map[String, String] = Map(
   "auth.login" -> "ログイン", "auth.logout" -> "ログアウト", "auth.login.denied" -> "ログイン拒否",
   "workspace.create" -> "ワークスペース作成", "workspace.acl" -> "ワークスペース共有設定",
+  "admin.workspace.acl" -> "ワークスペース共有設定（管理画面から）", "admin.page.acl" -> "ページ共有設定（管理画面から）",
   "page.create" -> "ページ作成", "page.update" -> "ページ名変更", "page.move" -> "ページ移動", "page.delete" -> "ページ削除（ゴミ箱へ）",
   "page.acl" -> "ページ共有設定", "page.version.create" -> "版の保存", "page.restore" -> "版の復元",
   "attachment.upload" -> "添付アップロード", "token.create" -> "APIトークン発行", "token.revoke" -> "APIトークン失効",
@@ -51,7 +53,7 @@ def detail(e: AuditDto): String = if (e.detail.asObject.exists(_.nonEmpty)) e.de
 
 <template>
   <div class="wrap">
-    <p><RouterLink to="/">← 戻る</RouterLink></p>
+    <AdminTabs current="/admin/audit" />
     <h1>監査ログ</h1>
     <div class="filters">
       <select v-model="s.action" @change="load(s, reset = true)">
@@ -59,6 +61,7 @@ def detail(e: AuditDto): String = if (e.detail.asObject.exists(_.nonEmpty)) e.de
         <option value="auth.">認証</option>
         <option value="workspace.">ワークスペース</option>
         <option value="page.">ページ</option>
+        <option value="admin.">管理画面</option>
         <option value="attachment.">添付</option>
         <option value="token.">APIトークン</option>
         <option value="scim.">SCIM</option>

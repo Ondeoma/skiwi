@@ -130,7 +130,7 @@ trait WorkspaceStore extends AccessStore {
         // ワークスペースの権限はまとめて読む
         val ids = ws.map(_._1.id).toArray
         val acls =
-          if s.isAdmin || ids.isEmpty then Map.empty[UUID, List[AclEntry]].pure[ConnectionIO]
+          if s.seesAll || ids.isEmpty then Map.empty[UUID, List[AclEntry]].pure[ConnectionIO]
           else
             (fr"select workspace_id, principal_type, principal_id, role from workspace_acl where workspace_id = any($ids) and" ++
               notExpired())

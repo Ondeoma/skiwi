@@ -456,6 +456,14 @@ class OperationsSpec extends DbSuite {
         _ <- call(Some(ot), Method.PATCH, s"/api/inbound-hooks/$hid", Some(Json.obj("enabled" -> false.asJson)))
         (s5, _) <- call(None, Method.POST, cpath, Some(Json.obj("text" -> "x".asJson)))
         _ = assertEquals(s5, Status.Gone)
+        // 共有されていない人には、システム管理者でも触れない（URL を作り直すとページに書き込めてしまう）
+        (_, at) <- user("in-admin", List("ops-admins"))
+        sts <- List(
+          (Method.PATCH, "", Some(Json.obj("enabled" -> true.asJson))),
+          (Method.POST, "/rotate", None),
+          (Method.DELETE, "", None)
+        ).traverse((m, tail, b) => call(Some(at), m, s"/api/inbound-hooks/$hid$tail", b).map(_._1))
+        _ = assertEquals(sts.distinct, List(Status.NotFound))
       } yield ()
     }
   }

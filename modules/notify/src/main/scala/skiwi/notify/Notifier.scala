@@ -20,7 +20,6 @@ final class Notifier(store: Store,
                      ops: OpsStore,
                      mailer: Option[Mailer],
                      publicUrl: String,
-                     adminGroups: Set[String],
                      interval: FiniteDuration = 30.seconds) {
   private val base = publicUrl.stripSuffix("/")
 
@@ -31,7 +30,7 @@ final class Notifier(store: Store,
     store.userWithGroups(userId).flatMap {
       case None => IO.pure(Left("無効なユーザーです"))
       case Some((u, gs)) =>
-        val s = AuthSession(u, gs, AgentAccounts.isAdmin(u.sub, gs.map(_.externalId), adminGroups))
+        val s = AuthSession(u, gs, isAdmin = false)
         store.pageAccess(pageId, s).map(_.map((p, _) => (u, p)).toRight("閲覧の権限がありません"))
     }
 

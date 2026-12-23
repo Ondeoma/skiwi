@@ -27,7 +27,7 @@ class NotifierSpec extends DbSuite {
       val store = new Store(xa)
       val ops = new OpsStore(xa)
       val mailer = new MemoryMailer
-      val n = new Notifier(store, ops, Some(mailer), "https://skiwi.example.com/", Set("skiwi-admins"))
+      val n = new Notifier(store, ops, Some(mailer), "https://skiwi.example.com/")
       for {
         owner <- store.upsertUser(s"o-${UUID.randomUUID()}", Some("owner@example.com"), "持ち主")
         editor <- store.upsertUser(s"e-${UUID.randomUUID()}", Some("editor@example.com"), "編集者")
@@ -75,7 +75,7 @@ class NotifierSpec extends DbSuite {
       val failing = new Mailer {
         def send(m: Mail) = IO.raiseError(new RuntimeException("SMTP down"))
       }
-      val n = new Notifier(store, ops, Some(failing), "http://localhost", Set.empty)
+      val n = new Notifier(store, ops, Some(failing), "http://localhost")
       for {
         owner <- store.upsertUser(s"o-${UUID.randomUUID()}", Some("o@example.com"), "持ち主")
         ws <- store.createWorkspace("再試行", owner.id)

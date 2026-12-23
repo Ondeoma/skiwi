@@ -100,7 +100,7 @@ final class Automations(rules: AutomationStore,
             // ルールは見られないページ（個別に権限を絞ったページ）の出来事でも動くので、そのページを閲覧できる人にだけ届ける
             // （画面内の通知・プッシュ通知にページのタイトルが入る。メンションの通知と同じ絞り方）
             recipients(a, ev, meta.get(ev.pageId).flatMap(_.ownerId)).flatMap(us =>
-              store.userRoles(ev.pageId, us, adminGroups).map(_.keySet)
+              store.userRoles(ev.pageId, us).map(_.keySet)
             ).flatMap { users =>
               ops.enqueueNotice(
                 "automation",

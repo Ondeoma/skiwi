@@ -74,19 +74,29 @@ enum AuthVia {
   case Token(
     id: UUID,
     readOnly: Boolean)
+
+  /** サーバー自身（定期バックアップなど）. 利用者の要求からは作られない. */
+  case System
 }
 
-/** 認証済みセッション。isAdmin はIdPの管理者グループ（ADMIN_GROUPS）所属で決まる（全ページ編集可）。 */
+/**
+ * 認証済みセッション。isAdmin はIdPの管理者グループ（ADMIN_GROUPS）所属で決まる。
+ * 管理者でも、ワークスペース・ページは共有されたものだけが見える（共有されていないものの共有の設定は、管理画面の AdminSpaceRoutes で変える）。
+ */
 final case class AuthSession(user: User, groups: List[Group], isAdmin: Boolean, via: AuthVia = AuthVia.Session) {
   def principals: Set[Principal] =
     groups.map(g => Principal(PrincipalType.Group, g.id)).toSet + Principal(PrincipalType.User, user.id)
   def readOnly: Boolean = via match {
     case AuthVia.Token(_, ro) => ro
-    case AuthVia.Session => false
+    case AuthVia.Session | AuthVia.System => false
   }
+
+  /** 共有によらず、すべてのページを扱えるか（サーバー自身だけ）. */
+  def seesAll: Boolean = via == AuthVia.System
   def viaString: String = via match {
     case AuthVia.Session => "session"
     case _: AuthVia.Token => "token"
+    case AuthVia.System => "system"
   }
 }
 

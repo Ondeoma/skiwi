@@ -50,6 +50,7 @@ def commands(s: State): List[Item] = {
         c("c:tokens", "🔑", "APIトークン", "api token とーくん")(go("/settings/tokens")),
       ) ++
       (if (Store.me.v.exists(_.isAdmin)) List(
+        c("c:admin", "🛠", "管理: ワークスペースの共有", "admin workspace かんり わーくすぺーす きょうゆう")(go("/admin/workspaces")),
         c("c:audit", "📜", "監査ログ", "audit log かんさ")(go("/admin/audit")),
         c("c:shares", "🌐", "公開中のページ", "public share こうかい")(go("/admin/shares")),
       ) else Nil)

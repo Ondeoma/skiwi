@@ -204,7 +204,7 @@ final class PageCopyRoutes(protected val store: Store,
     withPage(req, id, Role.Edit) {
       (_, _, _) =>
         requests.pending(id).flatMap { rs =>
-          store.userRoles(id, rs.map(_.userId).toSet, sessions.adminGroups).flatMap { roles =>
+          store.userRoles(id, rs.map(_.userId).toSet).flatMap { roles =>
             // 申請者がすでに申請した権限を持っていれば片付ける
             val (done, open) = rs.partition(r => roles.get(r.userId).exists(_ >= requested(r.role)))
             done.traverse_(r => requests.decide(r.id, "approved", None)) *> Ok(open.map(reqDto))
@@ -299,12 +299,11 @@ final class PageCopyRoutes(protected val store: Store,
   /** 申請を受け取る人: 所有者・作成者のうち編集できる人。いなければ編集できる人（最大10人）。 */
   private def approvers(pageId: UUID): IO[Set[UUID]] =
     requests.ownerAndCreator(pageId).flatMap(us =>
-      store.userRoles(pageId, us.toSet, sessions.adminGroups).map(rs => us.filter(rs.get(_).contains(Role.Edit)))
+      store.userRoles(pageId, us.toSet).map(rs => us.filter(rs.get(_).contains(Role.Edit)))
     ).flatMap {
       case Nil =>
         store.audience(
-          pageId,
-          sessions.adminGroups
+          pageId
         ).map(_.toList.flatMap(_.entries).filter(_.role == Role.Edit).map(_.userId).take(10).toSet)
       case xs => IO.pure(xs.toSet)
     }

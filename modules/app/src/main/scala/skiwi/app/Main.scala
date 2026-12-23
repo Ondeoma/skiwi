@@ -118,7 +118,7 @@ object Main extends IOApp.Simple {
         box = Secrets.box(cfg.appSecret, cfg.appSecretPrevious)
         store = new Store(xa)
         // 本文のメンション・ToDo の担当は、そのページを閲覧できる人だけを記録する
-        docs = new DocStore(xa, (pid, us) => store.userRoles(pid, us, cfg.api.adminGroups).map(_.keySet))
+        docs = new DocStore(xa, (pid, us) => store.userRoles(pid, us).map(_.keySet))
         pushSt = new PushStore(xa, Some(box))
         push <- Resource.eval(PushService.create(pushSt, http, cfg.publicUrl, "skiwi"))
         // 画面内の通知を作ったら、同じ内容をプッシュ通知でも送る
@@ -160,7 +160,7 @@ object Main extends IOApp.Simple {
         blobs <- blobStore(cfg)
         scan <- Resource.eval(scanConfig)
         _ <- Resource.eval(startupNotes(cfg))
-        notifier = new Notifier(store, ops, cfg.smtp.map(new SmtpMailer(_)), cfg.publicUrl, cfg.api.adminGroups)
+        notifier = new Notifier(store, ops, cfg.smtp.map(new SmtpMailer(_)), cfg.publicUrl)
         search = new SearchRoutes(store, new SearchStore(xa), sess)
         attachSt = new AttachmentStore(xa)
         shareSt = new ShareStore(xa, box)
@@ -180,7 +180,7 @@ object Main extends IOApp.Simple {
         hookSt = new WebhookStore(xa, box)
         dbSt = new DatabaseStore(xa, box)
         autoSt = new AutomationStore(xa)
-        autos = new Automations(autoSt, store, ops, dbSt, hookSt, cfg.taskTimezone, cfg.api.adminGroups)
+        autos = new Automations(autoSt, store, ops, dbSt, hookSt, cfg.taskTimezone)
         autoR = new AutomationRoutes(store, autoSt, sess, audit)
         dbR = new DatabaseRoutes(store, dbSt, ops, sess, audit, Some(autos))
         hooks = new WebhookService(hookSt, store, cfg.publicUrl, hookHttp, cfg.webhookAllowHttp)
@@ -223,6 +223,7 @@ object Main extends IOApp.Simple {
           directory
         )
         opsR = new OpsRoutes(ops, sess, audit)
+        spaceR = new AdminSpaceRoutes(store, ops, sess, audit, collab.accessChanged)
         trash = new TrashRoutes(store, sess, audit, blobs, cfg.trashRetentionDays.days, collab.accessChanged)
         extra = new PageExtraRoutes(store, docs, ops, sess, audit, Some(autos))
         writer = new ContentWriter(docs, collab.injectUpdate)
@@ -322,7 +323,7 @@ object Main extends IOApp.Simple {
                   cfg.api.scimManagesGroups,
                   cfg.publicUrl,
                   cfg.devLogin
-                ).routes <+> api.routes <+> opsR.routes <+>
+                ).routes <+> api.routes <+> opsR.routes <+> spaceR.routes <+>
                 RumRoutes.routes <+> new PushRoutes(pushSt, push, sess).routes <+>
                 search.routes <+> new ContentEditRoutes(store, ops, sess, audit, writer).routes <+> importR.routes <+>
                 attach.routes <+> shareR.routes <+> trash.routes <+> extra.routes <+> commentR.routes <+>

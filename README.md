@@ -47,7 +47,8 @@ skiwi は、チームのための Wiki です（ブロックエディタ・同�
 - ワークスペース権限（ACL / 既定権限）→ ページACLが上書き。ページ単位で `view` / `edit`。
 - 対象ページから根に向かい、自分（本人または所属グループ）に一致する最初のエントリが採用される。同階層は最大権限。
 - `inherit=false` のページは上位の権限を継承しない（設定者本人は自動でEditが付く）。
-- `ADMIN_GROUPS` に含まれるグループ（IdPのグループ）の所属者は全ページ編集可。
+- `ADMIN_GROUPS` に含まれるグループ（IdPのグループ）の所属者は管理者。管理者でも、通常の画面・検索・通知・API で見えるのは共有されたものだけ。
+  共有されていないワークスペース・ページは、管理画面（`/admin/workspaces`）で名前と共有の設定だけを扱える（監査ログに `admin.workspace.acl`・`admin.page.acl` として残る）。
 - **ゲスト公開**: 編集権限のある人は、ページを公開リンク（`/s/<token>`）で未ログインの人に閲覧のみで公開できる。子ページを含めるかを選べる。
   `inherit=false` の子ページ（個別に閲覧制限したページ）とその下は公開に含めない。`PUBLIC_SHARING=false` で機能ごと無効化できる。
 
@@ -93,7 +94,7 @@ java -cp 'dist/lib/*' skiwi.app.Main
 | `PUBLIC_URL` | 公開 URL（`https://` なら Cookie に Secure が付く） |
 | `OIDC_ISSUER` / `OIDC_CLIENT_ID` / `OIDC_CLIENT_SECRET` | OIDC。Issuer は `/.well-known/openid-configuration` の issuer と末尾のスラッシュまで一致させる。Redirect URI は `${PUBLIC_URL}/auth/callback`。ログアウトでは IdP からもログアウトし、`${PUBLIC_URL}/` に戻る |
 | `OIDC_GROUPS_CLAIM` | 所属グループのクレーム名（既定 `groups`） |
-| `ADMIN_GROUPS` | システム管理者にするグループ（カンマ区切り）。全ページを編集できる |
+| `ADMIN_GROUPS` | システム管理者にするグループ（カンマ区切り）。管理画面を使える（ページは共有されたものだけが見える） |
 | `APP_SECRET` | 秘密の値の暗号化（外部サービスのトークン・client_secret・Webhook の署名の秘密と Slack・Teams の URL・公開リンクとフォームの値）に使う32文字以上の乱数。32文字未満では起動しない。全ノードで同じ値（`openssl rand -base64 48` など） |
 | `APP_SECRET_PREVIOUS` | 前の `APP_SECRET`（カンマ区切りで複数可）。入れ替えのときだけ入れる。起動のときに保存済みの値を今の鍵で書き直すので、ログの `[secret-rewrap]` を確かめてから外す |
 | `STATIC_DIR` | ビルド済みの画面（`dist/static`） |
@@ -368,7 +369,7 @@ sruru の管理画面でこのアプリの「アイコンを sruru と連携す�
 ## skea・skawau 連携（タスクID・ファイルのリンクの表示）
 本文中の skea のタスクID（`SKEA-123` など）をリンクにしてタイトルと状態を横に出し、skawau のファイル・フォルダのリンク（`…/view/{ID}` など）にファイル名を出す。
 取り決めは [docs/skea-integration.md](docs/skea-integration.md)・[docs/skawau-integration.md](docs/skawau-integration.md)。どちらも同じ仕組み（`IntegrationRoutes`。サービスごとの違いは `LinkedService`）。`/api/integrations/…` は画面のログイン（Cookie）だけで使え、skiwi の API トークンでは使えない（連携先のデータまでトークンの範囲を広げないため）。
-- **設定（管理者）**: 画面右上の自分のアイコンのメニューの「外部連携」（`/admin/integrations`）で、連携先ごとに URL・client_id・client_secret（skea は対象のプロジェクトキーも）を入れる。画面に出る redirect_uri（`${PUBLIC_URL}/api/integrations/{skea|skawau}/callback`）を相手側に登録する。トークンと client_secret は `APP_SECRET` から作った鍵（sbirds-lib の `SecretBox`）で暗号化して保存する。
+- **設定（管理者）**: 画面右上の自分のアイコンのメニューの「🛠 管理」の「外部連携」（`/admin/integrations`）で、連携先ごとに URL・client_id・client_secret（skea は対象のプロジェクトキーも）を入れる。画面に出る redirect_uri（`${PUBLIC_URL}/api/integrations/{skea|skawau}/callback`）を相手側に登録する。トークンと client_secret は `APP_SECRET` から作った鍵（sbirds-lib の `SecretBox`）で暗号化して保存する。
 - **連携（各ユーザー）**: 画面右上の自分のアイコンのメニューの「🔗 skea と連携」「🔗 skawau と連携」→ 相手の許可画面（OAuth 2.0 認可コード + PKCE S256）→ 戻ると、読み取り専用のトークンを AES-GCM で暗号化して保存する（`integration_connection`）。state と code_verifier は DB に10分保存（複数ノード対応）。解除は相手の `/oauth/revoke` を呼んでから削除。
 - **表示**: ProseMirror の decoration だけで行い、本文は書き換えない（`frontend/src/editor/SkeaTasks.ts`・`SkawauFiles.ts`、共通部分は `linkedDecorations.ts`）。コードブロック・インラインコードの中は対象外。閲覧中はクリックで開き、編集中は Ctrl/⌘+クリックか、横の表示のクリックで新しいタブに開く。skawau は、貼り付けたままの URL を閲覧中は隠して「📄 ファイル名」だけにし、文字を付けたリンクは文字のまま（マウスを乗せると名前）。未連携の人には何も足さない（skea はリンクだけ）。ゲスト向けの公開ページ・版のプレビューでは何もしない。
 - **取得**: `POST /api/integrations/{skea|skawau}/lookup {keys}`（100件まで）で本人のトークンを使い、skea の `/api/tasks/lookup`・skawau の `/api/files/lookup` を呼ぶ。(サービス, ユーザー, キー) ごとに60秒キャッシュ。相手が 401 を返したら連携を消して `connected:false`。
@@ -393,7 +394,7 @@ AI エージェントの [skakapo](https://github.com/Ondeoma/skakapo) のよう
 
 ### エージェント専用アカウント（skakapo などの AI エージェント用）
 利用者本人の権限ではなく、エージェント自身のアカウントで skiwi を使わせるときは、管理者がログインしない専用のアカウントを作り、その API キーをエージェントに渡す。
-- **作る（管理者）**: 画面右上の自分のアイコンのメニューの「エージェント」（`/admin/agents`）で名前（1〜60文字）を入れて作る。アカウントは `app_user` の行で、sub は `agent:<UUID>`・メールなし。OIDC・SCIM からはログイン・作成・変更できない（`agent:` で始まる sub・userName は断る。SCIM の一覧にも出ない）。管理者グループに入れても管理者にはならない。
+- **作る（管理者）**: 画面右上の自分のアイコンのメニューの「🛠 管理」の「エージェント」（`/admin/agents`）で名前（1〜60文字）を入れて作る。アカウントは `app_user` の行で、sub は `agent:<UUID>`・メールなし。OIDC・SCIM からはログイン・作成・変更できない（`agent:` で始まる sub・userName は断る。SCIM の一覧にも出ない）。管理者グループに入れても管理者にはならない。
 - **キー（管理者）**: 同じ画面の「キーを発行」で用途・権限（閲覧のみ `read`／閲覧・編集 `write`。管理者の権限は付けられない）・有効期限を選ぶ。キー（`skiwi_…`）は発行したときに一度だけ表示されるので、skakapo の管理画面の「サービス」→ skiwi →「エージェント専用アカウント」に貼り付ける。不要になったキーは「失効」、アカウントごと止めるときは「無効にする」（キーがすべて使えなくなる。有効に戻すとまた使える）。
 - **権限**: 作っただけでは何も見られない。ふつうのユーザーと同じく、ワークスペース・ページの「共有」でアカウントの名前を検索して閲覧・編集の権限を与える。エージェントの書き込み（ページの作成・編集・コメントなど）はこのアカウントの操作として記録される。
 - 作成・変更・キーの発行・失効は監査ログに残る（`agent.create`・`agent.update`・`agent.key.create`・`agent.key.revoke`）。管理用の API は Cookie のセッションのみ（API キーでは操作できない）。
@@ -472,7 +473,7 @@ AI エージェントの [skakapo](https://github.com/Ondeoma/skakapo) のよう
   同じ画面の「🌐 ゲストに公開」で公開リンクを発行・停止できる（停止すると以前のリンクは使えなくなる）。公開中のページはサイドバーに🌐が付く。
   公開リンクには**公開期間**（開始・終了の日時）と**パスワード**を設定できる。パスワードは8文字以上で、接続元ごとに10分間に10回まで試せる（リンク全体で10分間に100回を超えると、1時間はだれも解錠できない。接続元は `TRUSTED_PROXIES` を見て決める）。
   共有画面の「👀 このページを閲覧・編集できる人」で、継承・グループを展開した実際の閲覧者・編集者と、その理由（どの共有設定によるか）を確認できる（編集者のみ）。
-  管理者は画面右上の自分のアイコンのメニューの「公開中のページ」で、公開中のページの一覧（期限切れ・パスワードの有無）を確認し、停止できる。
+  管理者は画面右上の自分のアイコンのメニューの「🛠 管理」の「公開中のページ」で、公開中のページの一覧（期限切れ・パスワードの有無）を確認し、停止できる。
 - 画面右上の自分のアイコンのメニュー: **APIトークン**（発行・失効）、**API の説明書**、**監査ログ**（管理者のみ）。
 
 ## API の説明書
@@ -565,7 +566,7 @@ curl -H "Authorization: Bearer $TOKEN" https://skiwi.example.com/api/pages/<id>/
 `GET /api/pages/{id}/styles` / `PUT /api/pages/{id}/css`（`{"css":…, "inherit":true}`）/ `GET,PUT /api/workspaces/{id}/css`
 `GET /api/tasks?done=true` / `GET /api/workspaces/{id}/broken-links` / `PATCH /api/pages/{id}`（`ownerId`・`status` も。null で外す）/ `POST /api/pages/{id}/move`（`workspaceId` で別のワークスペースへ）
 `GET /api/favorites/pages` / `PUT /api/pages/{id}/favorite` / `POST /api/pages/{id}/import`（本文が空のページに Yjs 状態を入れる。取り込み用）
-`GET /api/notifications` / `POST /api/notifications/read`（`{"ids":[…]}`、省略で全件）/ `GET /api/admin/shares`（管理者）
+`GET /api/notifications` / `POST /api/notifications/read`（`{"ids":[…]}`、省略で全件）/ `GET /api/admin/shares` / `DELETE /api/admin/shares/{pageId}`（管理者）/ `GET /api/admin/workspaces`・`GET /api/admin/workspaces/{id}/pages`・`GET,PUT /api/admin/{workspaces|pages}/{id}/acl`（管理者。共有されていないものも、共有の設定だけ）
 `GET,PUT,DELETE /api/pages/{id}/share`（ゲスト公開の設定。`expiresAt`・`password` は null で解除）/ `POST /api/public/{token}/unlock`/ `GET /api/public/{token}`・`/api/public/{token}/pages/{id}`・`/api/public/{token}/attachments/{id}`（認証なし）
 `GET,PUT /api/pages/{id}/watch` / `GET,PUT /api/workspaces/{id}/acl` / `GET /api/directory?q=..`
 `GET,POST /api/tokens` / `DELETE /api/tokens/{id}`（Cookieセッションのみ）/ `GET /api/admin/audit?action=..&before=..`（管理者）

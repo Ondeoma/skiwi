@@ -132,6 +132,21 @@ final case class AclEntryViewDto(principalType: PrincipalType,
 final case class AclViewDto(inherit: Boolean, entries: List[AclEntryViewDto]) derives Encoder.AsObject
 final case class WorkspaceAclViewDto(defaultRole: Option[Role], entries: List[AclEntryViewDto]) derives Encoder.AsObject
 
+/** 管理画面のワークスペース. visible は、見ている管理者にも通常の画面で見えるか. */
+final case class AdminWorkspaceDto(id: UUID,
+                                   name: String,
+                                   defaultRole: Option[Role],
+                                   createdBy: Option[String],
+                                   people: Int,
+                                   groups: Int,
+                                   editors: Int,
+                                   restrictedPages: Int,
+                                   visible: Boolean) derives Encoder.AsObject
+
+/** 管理画面の、個別の共有設定があるページ. */
+final case class AdminPageDto(id: UUID, title: String, icon: Option[String], inherit: Boolean, entries: Int)
+  derives Encoder.AsObject
+
 final case class DirectoryDto(principalType: PrincipalType, id: UUID, name: String, detail: Option[String])
   derives Encoder.AsObject
 

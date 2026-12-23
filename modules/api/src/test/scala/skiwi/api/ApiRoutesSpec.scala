@@ -2,6 +2,7 @@ package skiwi.api
 
 import sbirds.db.*
 import cats.effect.*
+import cats.syntax.all.*
 import io.circe.Json
 import io.circe.syntax.*
 import org.http4s.*
@@ -26,7 +27,8 @@ class ApiRoutesSpec extends DbSuite {
     val store = new Store(xa)
     val ops = new OpsStore(xa)
     val sess = new SessionAuth(store, ops, apiCfg)
-    (store, new ApiRoutes(store, new DocStore(xa), ops, sess, new Audit(ops), idp = fakeIdp).routes.orNotFound)
+    val api = new ApiRoutes(store, new DocStore(xa), ops, sess, new Audit(ops), idp = fakeIdp).routes
+    (store, (api <+> new AdminSpaceRoutes(store, ops, sess, new Audit(ops)).routes).orNotFound)
   }
 
   /** sruru の directory の代わり: グループは「sruruだけ-」で始まる q に、その名前のグループを 1 つ返す（利用者はいない） */
@@ -110,6 +112,62 @@ class ApiRoutesSpec extends DbSuite {
     run(login("boss", List("skiwi-admins")).flatMap(t => call(Some(t), Method.GET, "/api/me")).map((_, j) =>
       assertEquals(j.hcursor.get[Boolean]("isAdmin"), Right(true))
     ))
+  }
+
+  test("管理者も、共有されていないものは通常の API では見えない. 管理画面の API で共有を変えると見えるようになる") {
+    def acl(entries: (String, String)*) = Some(Json.obj(
+      "defaultRole" -> Json.Null,
+      "entries" -> entries.map((id, role) =>
+        Json.obj("principalType" -> "user".asJson, "principalId" -> id.asJson, "role" -> role.asJson)
+      ).asJson
+    ))
+    def me(t: String) = call(Some(t), Method.GET, "/api/me").map(_._2.hcursor.get[String]("id").toOption.get)
+    run {
+      for {
+        owner <- login("owner")
+        boss <- login("boss", List("skiwi-admins"))
+        oid <- me(owner)
+        bid <- me(boss)
+        (_, w) <- call(Some(owner), Method.POST, "/api/workspaces", Some(Json.obj("name" -> "人事".asJson)))
+        ws = id(w)
+        (_, p) <- call(Some(owner), Method.POST, s"/api/workspaces/$ws/pages", Some(Json.obj("title" -> "評価".asJson)))
+        page = id(p)
+        // 通常の API では、あることも分からない
+        (_, list) <- call(Some(boss), Method.GET, "/api/workspaces")
+        _ = assert(!list.asArray.get.exists(id(_) == ws))
+        st <- List(s"/api/pages/$page", s"/api/pages/$page/acl", s"/api/workspaces/$ws/acl")
+          .traverse(call(Some(boss), Method.GET, _).map(_._1))
+        _ = assertEquals(st.distinct, List(Status.NotFound))
+        // 管理の API: 一覧と共有の設定だけ. 管理者でなければ使えない
+        adminPath = s"/api/admin/workspaces/$ws/acl"
+        (no, _) <- call(Some(owner), Method.GET, "/api/admin/workspaces")
+        (no2, _) <- call(Some(owner), Method.PUT, adminPath, acl(oid -> "edit"))
+        _ = assertEquals((no, no2), (Status.Forbidden, Status.Forbidden))
+        row = (j: Json) => j.asArray.get.find(id(_) == ws).get.hcursor
+        (_, all) <- call(Some(boss), Method.GET, "/api/admin/workspaces")
+        _ = assertEquals(row(all).get[Boolean]("visible"), Right(false))
+        _ = assertEquals((row(all).get[Int]("people"), row(all).get[Int]("editors")), (Right(1), Right(1)))
+        // 自分を加えると見える. 外すと、また見えなくなる（所有者の設定は残る）
+        (add, _) <- call(Some(boss), Method.PUT, adminPath, acl(oid -> "edit", bid -> "view"))
+        (seen, _) <- call(Some(boss), Method.GET, s"/api/pages/$page")
+        (_, all2) <- call(Some(boss), Method.GET, "/api/admin/workspaces")
+        _ = assertEquals((add, seen, row(all2).get[Boolean]("visible")), (Status.NoContent, Status.Ok, Right(true)))
+        _ <- call(Some(boss), Method.PUT, adminPath, acl(oid -> "edit"))
+        (gone, _) <- call(Some(boss), Method.GET, s"/api/pages/$page")
+        (still, _) <- call(Some(owner), Method.GET, s"/api/pages/$page")
+        _ = assertEquals((gone, still), (Status.NotFound, Status.Ok))
+        // 個別の設定があるページ
+        pageAcl = Some(Json.obj(
+          "inherit" -> false.asJson,
+          "entries" -> acl(oid -> "edit").get.hcursor.get[Json]("entries").toOption.get
+        ))
+        _ <- call(Some(owner), Method.PUT, s"/api/pages/$page/acl", pageAcl)
+        (_, ps) <- call(Some(boss), Method.GET, s"/api/admin/workspaces/$ws/pages")
+        _ = assertEquals(ps.asArray.get.toList.map(id), List(page))
+        (pst, pa) <- call(Some(boss), Method.GET, s"/api/admin/pages/$page/acl")
+        _ = assertEquals((pst, pa.hcursor.get[Boolean]("inherit")), (Status.Ok, Right(false)))
+      } yield ()
+    }
   }
 
   test("workspace favorites are per user and listed first") {

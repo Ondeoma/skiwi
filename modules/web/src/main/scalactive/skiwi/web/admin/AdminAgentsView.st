@@ -104,7 +104,7 @@ def keyOpen(s: State, a: AgentDto): Boolean = s.keyFor.v.contains(a.id)
 
 <template>
   <main class="wrap">
-    <p><a href="/" @click='Nav.link(event, "/")'>← 戻る</a></p>
+    <AdminTabs current="/admin/agents" />
     <h1>🤖 エージェント専用アカウント</h1>
     <div class="about muted">
       <p>

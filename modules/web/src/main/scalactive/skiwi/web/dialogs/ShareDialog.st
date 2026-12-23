@@ -9,8 +9,10 @@ import scala.scalajs.js
 import scala.util.{Failure, Success}
 
 // ページまたはワークスペースの共有設定（kind: page / workspace）. ユーザー・グループ単位で閲覧/編集を付与する.
+// admin: 管理画面から（自分に共有されていないものも、共有の設定だけを扱う）
 // id: ページまたはワークスペースのID. テンプレートの :id は子のルート要素の属性になるため、.st からは :target-id で渡す
-case class Props(kind: String, id: String = "", title: String, onClose: Unit => Unit, targetId: String = "")
+case class Props(kind: String, id: String = "", title: String, onClose: Unit => Unit, targetId: String = "",
+                 admin: Boolean = false)
 
 /** 一覧の1行（役割・期限はその場で変える） */
 case class Entry(principalType: String, principalId: String, name: Option[String], detail: Option[String],
@@ -56,13 +58,15 @@ def mounted(s: State, props: Props): Unit = {
   val id = idOf(props)
   val load =
     if (props.kind == "page") {
-      DialogsApi.share(id).foreach(x => s.pub := Some(x))
-      DialogsApi.accessRequests(id).foreach(s.requests := _)
-      DialogsApi.pageAcl(id).map { a =>
+      if (!props.admin) {
+        DialogsApi.share(id).foreach(x => s.pub := Some(x))
+        DialogsApi.accessRequests(id).foreach(s.requests := _)
+      }
+      DialogsApi.pageAcl(id, props.admin).map { a =>
         s.inherit := a.inherit
         s.entries := a.entries.map(Entry.of)
       }
-    } else DialogsApi.workspaceAcl(id).map { a =>
+    } else DialogsApi.workspaceAcl(id, props.admin).map { a =>
       s.defaultRole := a.defaultRole.getOrElse("")
       s.entries := a.entries.map(Entry.of)
     }
@@ -129,6 +133,13 @@ def add(s: State, d: DirectoryEntry): Unit = {
   s.found := Nil
 }
 
+// 管理画面から: 自分を編集できる人に加える（保存すると中身を見られる）
+def addMe(s: State): Unit = Store.me.v.foreach { m =>
+  s.entries := s.entries.v :+ Entry("user", m.id, Some(m.name), m.email, RV("edit"), RV(None))
+}
+
+def meIn(s: State): Boolean = Store.me.v.exists(m => s.entries.v.exists(_.principalId == m.id))
+
 def remove(s: State, e: Entry): Unit = s.entries := s.entries.v.filterNot(_ eq e)
 
 def save(s: State, p: Props): Unit = {
@@ -136,8 +147,8 @@ def save(s: State, p: Props): Unit = {
   s.error := ""
   val es = s.entries.v.map(_.toAcl)
   val f =
-    if (p.kind == "page") DialogsApi.setPageAcl(idOf(p), s.inherit.v, es, s.notifyByMail.v)
-    else DialogsApi.setWorkspaceAcl(idOf(p), Dlg.nonBlank(s.defaultRole.v), es, s.notifyByMail.v)
+    if (p.kind == "page") DialogsApi.setPageAcl(idOf(p), s.inherit.v, es, s.notifyByMail.v, p.admin)
+    else DialogsApi.setWorkspaceAcl(idOf(p), Dlg.nonBlank(s.defaultRole.v), es, s.notifyByMail.v, p.admin)
   f.onComplete { r =>
     s.saving := false
     r match {
@@ -214,6 +225,7 @@ def pubInherited(s: State): Option[InheritedShare] = s.pub.v.flatMap(_.inherited
           </ul>
         </div>
 
+        <button v-if="props.admin && !meIn(s)" data-testid="acl-add-me" @click="addMe(s)">＋ 自分を加える</button>
         <table class="entries">
           <tr v-for="e in s.entries" :key="e.principalId">
             <td>{{ icon(e.principalType) }} {{ e.name.getOrElse(e.principalId) }} <span class="muted">{{ e.detail.getOrElse("") }}</span></td>
@@ -243,7 +255,7 @@ def pubInherited(s: State): Option[InheritedShare] = s.pub.v.flatMap(_.inherited
           新しく共有した相手にメールで知らせる（外しても、画面の中の通知には出ます）
         </label>
 
-        <section v-if='props.kind == "page"' class="audience" data-testid="audience">
+        <section v-if='props.kind == "page" && !props.admin' class="audience" data-testid="audience">
           <button class="aud-head" @click="toggleAudience(s, props)">{{ if (s.audienceOpen.v) "▾" else "▸" }} 👀 このページを閲覧・編集できる人{{ audienceHead(s) }}</button>
           <template v-if="s.audienceOpen.v">
             <p class="note">保存済みの設定での結果です（親ページ・ワークスペースからの継承とグループを展開しています）。</p>

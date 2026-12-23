@@ -11,7 +11,7 @@ final class Mentions(store: Store, ops: OpsStore, sessions: SessionAuth) {
 
   /** 閲覧できる人だけに絞る */
   def canView(pageId: UUID, users: Set[UUID]): IO[Set[UUID]] =
-    store.userRoles(pageId, users, sessions.adminGroups).map(_.keySet)
+    store.userRoles(pageId, users).map(_.keySet)
 
   def notify(kind: String,
              pageId: UUID,

@@ -15,7 +15,7 @@ def title(r: AdminShare): String = Titles.display(r.title)
 
 def stop(s: State, r: AdminShare): Unit =
   Dialog.confirm(s"「${title(r)}」の公開を停止しますか？\nこれまでのリンクは使えなくなります。", okLabel = "公開を停止", danger = true).foreach { ok =>
-    if (ok) skiwi.web.dialogs.DialogsApi.disableShare(r.pageId).onComplete {
+    if (ok) AdminApi.stopShare(r.pageId).onComplete {
       case Success(_) => s.rows.reload()
       case Failure(e) => Dialog.alertError("停止できませんでした", e)
     }
@@ -28,7 +28,7 @@ def rows(s: State): List[AdminShare] = s.rows.getOrElse(Nil)
 
 <template>
   <main class="wrap">
-    <p><a href="/" @click='Nav.link(event, "/")'>← 戻る</a></p>
+    <AdminTabs current="/admin/shares" />
     <h1>🌐 ゲストに公開中のページ</h1>
     <p class="muted">リンクを知っていればログインなしで閲覧できるページです（子ページを含む設定のものは、その下も公開されています）。</p>
     <p v-if="s.rows.failed" class="error">{{ s.rows.errorMessage }}</p>

@@ -162,10 +162,10 @@ final class CommentRoutes(protected val store: Store,
   private def getPageAudience(req: Request[IO], id: UUID): IO[Response[IO]] =
     withPage(req, id, Role.Edit) {
       (_, _, _) =>
-        store.audience(id, sessions.adminGroups).flatMap {
+        store.audience(id).flatMap {
           case None => err(ErrorCode.PageNotFound)
           case Some(a) =>
-            val principalIds = a.entries.flatMap(_.source).collect {
+            val principalIds = a.entries.map(_.source).collect {
               case Acl.Source.PageEntry(_, pr) => pr.id
               case Acl.Source.WorkspaceEntry(pr) => pr.id
             }.distinct
@@ -177,11 +177,10 @@ final class CommentRoutes(protected val store: Store,
               def title(d: Int) = Titles.display(a.chainTitles.lift(d))
               val dtos = a.entries.map { e =>
                 val reason = e.source match {
-                  case None => "管理者"
-                  case Some(Acl.Source.PageEntry(0, pr)) => s"このページの共有設定（${who(pr)}）"
-                  case Some(Acl.Source.PageEntry(d, pr)) => s"親ページ「${title(d)}」の共有設定（${who(pr)}）"
-                  case Some(Acl.Source.WorkspaceEntry(pr)) => s"ワークスペースの共有設定（${who(pr)}）"
-                  case Some(Acl.Source.WorkspaceDefault) => "ワークスペースの既定（全員）"
+                  case Acl.Source.PageEntry(0, pr) => s"このページの共有設定（${who(pr)}）"
+                  case Acl.Source.PageEntry(d, pr) => s"親ページ「${title(d)}」の共有設定（${who(pr)}）"
+                  case Acl.Source.WorkspaceEntry(pr) => s"ワークスペースの共有設定（${who(pr)}）"
+                  case Acl.Source.WorkspaceDefault => "ワークスペースの既定（全員）"
                 }
                 AudienceEntryDto(e.userId, e.name, e.email, e.role, reason)
               }

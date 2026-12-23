@@ -41,7 +41,7 @@ trait PageStore extends AccessStore {
         .query[UUID].to[List].map(_.toSet)
     } yield {
       val raw =
-        if s.isAdmin then pages.map(_ -> Role.Edit)
+        if s.seesAll then pages.map(_ -> Role.Edit)
         else {
           val nodes = rows.groupBy(_._1).map {
             (id, rs) =>

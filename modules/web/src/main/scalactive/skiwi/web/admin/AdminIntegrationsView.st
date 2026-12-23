@@ -78,7 +78,7 @@ def secretPlaceholder(s: State): String =
 
 <template>
   <main class="wrap">
-    <p><a href="/" @click='Nav.link(event, "/")'>← 戻る</a></p>
+    <AdminTabs current="/admin/integrations" />
     <h1>🔗 外部サービスとの連携</h1>
     <h2 class="dir">{{ AppNames.self }} → {{ AppNames.of("skea") }}（タスクの表示）</h2>
     <p class="muted">

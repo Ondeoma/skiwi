@@ -25,6 +25,8 @@ val routes: PathPatternRoutes = List(
   // ユーザーマニュアル
   ("/help", _ => HelpView(chapter = None)),
   ("/help/:chapter", r => HelpView(chapter = opt(r, "chapter"))),
+  ("/admin", _ => AdminSpacesView()),
+  ("/admin/workspaces", _ => AdminSpacesView()),
   ("/admin/audit", _ => AuditView()),
   ("/admin/shares", _ => AdminSharesView()),
   ("/admin/integrations", _ => AdminIntegrationsView()),

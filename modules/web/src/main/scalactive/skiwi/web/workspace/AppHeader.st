@@ -67,11 +67,7 @@ def onThemeClick(e: org.scalajs.dom.Event): Unit = {
         <a role="menuitem" href="/settings/api" @click='Nav.link(event, "/settings/api")'>📘 API の説明書</a>
         <template v-if="Store.me.v.exists(_.isAdmin)">
           <hr>
-          <p class="group">管理者</p>
-          <a role="menuitem" href="/admin/audit" @click='Nav.link(event, "/admin/audit")'>📋 監査ログ</a>
-          <a role="menuitem" href="/admin/shares" @click='Nav.link(event, "/admin/shares")'>🌐 公開中のページ</a>
-          <a role="menuitem" href="/admin/integrations" data-testid="admin-integrations" @click='Nav.link(event, "/admin/integrations")'>🔗 外部連携</a>
-          <a role="menuitem" href="/admin/agents" data-testid="admin-agents" @click='Nav.link(event, "/admin/agents")'>🤖 エージェント</a>
+          <a role="menuitem" href="/admin/workspaces" data-testid="admin-open" @click='Nav.link(event, "/admin/workspaces")'>🛠 管理</a>
         </template>
         <hr>
         <AccountSwitcher />
@@ -98,7 +94,6 @@ def onThemeClick(e: org.scalajs.dom.Event): Unit = {
 .who { display: flex; align-items: center; gap: .6rem; padding: .4rem .6rem .5rem; }
 .who-text { display: flex; flex-direction: column; min-width: 0; font-size: .86rem; }
 .who-text span { font-size: .74rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
-.group { margin: .2rem .6rem 0; font-size: .74rem; color: var(--muted); }
 @media (max-width: 768px) {
   .app-header { padding: 0 .5rem; }
   .brand span { display: none; }

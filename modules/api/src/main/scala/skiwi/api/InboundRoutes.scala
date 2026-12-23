@@ -196,7 +196,7 @@ final class InboundRoutes(protected val store: Store,
       }
     }
 
-  /** 設定の変更: 受け取り先のページの編集権限 */
+  /** 設定の変更: 受け取り先のページの編集権限（システム管理者も同じ. URL を作り直すとページに書き込めるため） */
   private def withHook(req: Request[IO], id: UUID)(f: (AuthSession, InboundHook) => IO[Response[IO]]) =
     authed(req) { s =>
       inbound.get(id).flatMap {
@@ -205,7 +205,7 @@ final class InboundRoutes(protected val store: Store,
           store.pageAccess(h.targetPageId, s).flatMap {
             case Some((_, Role.Edit)) => f(s, h)
             case Some(_) => err(ErrorCode.PermissionDenied)
-            case None => if s.isAdmin then f(s, h) else err(ErrorCode.InboundWebhookNotFound)
+            case None => err(ErrorCode.InboundWebhookNotFound)
           }
       }
     }

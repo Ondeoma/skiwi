@@ -18,12 +18,23 @@ import java.util.UUID
 /** expires: 期限付きのエントリの期限 */
 final case class PageAcl(inherit: Boolean, entries: List[AclEntry], expires: Map[Principal, Instant] = Map.empty)
 
-/** このページを閲覧・編集できるユーザー。source が None なら管理者。 */
+/** 管理画面のワークスペースの一覧（中身は含めない）. people・groups は共有している相手の数、pages は個別の共有設定があるページの数. */
+final case class AdminWorkspace(workspace: Workspace,
+                                createdBy: Option[String],
+                                people: Int,
+                                groups: Int,
+                                editors: Int,
+                                pages: Int)
+
+/** 管理画面の、個別の共有設定があるページ（中身は含めない）. */
+final case class AdminPage(id: UUID, title: String, icon: Option[String], inherit: Boolean, entries: Int)
+
+/** このページを閲覧・編集できるユーザー。 */
 final case class AudienceEntry(userId: UUID,
                                name: String,
                                email: Option[String],
                                role: Role,
-                               source: Option[Acl.Source])
+                               source: Acl.Source)
 final case class Audience(entries: List[AudienceEntry], chainTitles: List[String])
 
 /** ワークスペース・ページの権限（ACL の読み書き・実効権限の計算・閲覧できる人）。ほかのストアが使う部品もここに置く。 */
@@ -86,9 +97,9 @@ trait AccessStore extends TxStore {
       ).updateMany(rows).void
   }
 
-  /** ワークスペース直下の権限（管理者は編集） */
+  /** ワークスペース直下の権限 */
   protected def wsRole(ws: Workspace, acl: List[AclEntry], s: AuthSession): Option[Role] =
-    if s.isAdmin then Some(Role.Edit) else Acl.resolve(Nil, acl, ws.defaultRole, s.principals)
+    if s.seesAll then Some(Role.Edit) else Acl.resolve(Nil, acl, ws.defaultRole, s.principals)
 
   /** 本人（または所属グループ）に個別に共有されたページ（from 句以降） */
   protected def sharedPagesFr(s: AuthSession): Fragment =
@@ -102,7 +113,7 @@ trait AccessStore extends TxStore {
     (if includeDeleted then getWorkspaceAnyC(id) else getWorkspaceC(id)).flatMap {
       case None => none[(Workspace, Role)].pure[ConnectionIO]
       case Some(ws) =>
-        (if s.isAdmin then Nil.pure[ConnectionIO] else workspaceAclC(id)).map(acl => wsRole(ws, acl, s).map(ws -> _))
+        (if s.seesAll then Nil.pure[ConnectionIO] else workspaceAclC(id)).map(acl => wsRole(ws, acl, s).map(ws -> _))
     }
 
   protected val pageCols = fr"id, workspace_id, parent_id, position, title, icon, created_at, updated_at"
@@ -166,7 +177,7 @@ trait AccessStore extends TxStore {
       val arr = ids.distinct.toArray
       val alive = if includeDeleted then fr"" else fr"and deleted_at is null"
       (fr"select" ++ pageCols ++ fr"from page where id = any($arr)" ++ alive).query[Page].to[List].flatMap { pages =>
-        if s.isAdmin || pages.isEmpty then pages.map(p => p.id -> (p, Role.Edit)).toMap.pure[ConnectionIO]
+        if s.seesAll || pages.isEmpty then pages.map(p => p.id -> (p, Role.Edit)).toMap.pure[ConnectionIO]
         else {
           val wsIds = pages.map(_.workspaceId).distinct.toArray
           for {
@@ -242,7 +253,7 @@ trait AccessStore extends TxStore {
   // ---------------------------------------------------------------- 閲覧できる人
 
   /** 有効なユーザー（IdP で停止中の人は除く）全員について、このページへの実効権限と根拠を求める。chainTitles は対象ページから根までのタイトル。 */
-  def audience(pageId: UUID, adminGroups: Set[String]): IO[Option[Audience]] = tx {
+  def audience(pageId: UUID): IO[Option[Audience]] = tx {
     getPageC(pageId).flatMap {
       case None => none[Audience].pure[ConnectionIO]
       case Some(p) =>
@@ -255,24 +266,18 @@ trait AccessStore extends TxStore {
                              union all select p.id, p.parent_id, p.title, c.d + 1 from page p join c on p.id = c.parent_id
                            ) select title from c order by d""".query[String].to[List]
           users <-
-            sql"""select u.id, u.sub, u.name, u.email,
-                                  coalesce(array_agg(g.id) filter (where g.id is not null), '{}'),
-                                  coalesce(array_agg(g.external_id) filter (where g.id is not null), '{}')
+            sql"""select u.id, u.name, u.email, coalesce(array_agg(g.id) filter (where g.id is not null), '{}')
                            from app_user u left join group_member m on m.user_id = u.id left join user_group g on g.id = m.group_id
                            where not u.disabled and u.idp_revoked_at is null
-                           group by u.id, u.sub, u.name, u.email order by u.name"""
-              .query[(UUID, String, String, Option[String], List[UUID], List[String])].to[List]
+                           group by u.id, u.name, u.email order by u.name"""
+              .query[(UUID, String, Option[String], List[UUID])].to[List]
         } yield {
           val entries = users.flatMap {
-            (id, sub, name, email, gids, gext) =>
-              if AgentAccounts.isAdmin(sub, gext, adminGroups) then
-                Some(AudienceEntry(id, name, email, Role.Edit, None))
-              else {
-                val who = gids.map(Principal(PrincipalType.Group, _)).toSet + Principal(PrincipalType.User, id)
-                Acl.explain(chain, wsAcl, ws.flatMap(_.defaultRole), who).map((r, src) =>
-                  AudienceEntry(id, name, email, r, Some(src))
-                )
-              }
+            (id, name, email, gids) =>
+              val who = gids.map(Principal(PrincipalType.Group, _)).toSet + Principal(PrincipalType.User, id)
+              Acl.explain(chain, wsAcl, ws.flatMap(_.defaultRole), who).map((r, src) =>
+                AudienceEntry(id, name, email, r, src)
+              )
           }
           Some(Audience(entries, titles))
         }
@@ -281,9 +286,9 @@ trait AccessStore extends TxStore {
 
   /**
    * 指定したユーザーそれぞれの、このページへの実効権限（pageAccess と同じ規則で、保護も考える）。
-   * 無効なユーザー・IdP で停止中のユーザー・権限のないユーザーは含めない。adminGroups: 管理者とみなすグループ（外部ID）。
+   * 無効なユーザー・IdP で停止中のユーザー・権限のないユーザーは含めない。
    */
-  def userRoles(pageId: UUID, users: Set[UUID], adminGroups: Set[String]): IO[Map[UUID, Role]] =
+  def userRoles(pageId: UUID, users: Set[UUID]): IO[Map[UUID, Role]] =
     if users.isEmpty then IO.pure(Map.empty)
     else
       tx {
@@ -296,29 +301,52 @@ trait AccessStore extends TxStore {
               wsAcl <- workspaceAclC(p.workspaceId)
               chain <- aclChainC(pageId)
               us <-
-                sql"""select u.id, u.sub, coalesce(array_agg(g.id) filter (where g.id is not null), '{}'),
-                                   coalesce(array_agg(g.external_id) filter (where g.id is not null), '{}')
+                sql"""select u.id, coalesce(array_agg(g.id) filter (where g.id is not null), '{}')
                             from app_user u left join group_member m on m.user_id = u.id left join user_group g on g.id = m.group_id
-                            where not u.disabled and u.idp_revoked_at is null and u.id = any($arr) group by u.id, u.sub"""
-                  .query[(UUID, String, List[UUID], List[String])].to[List]
+                            where not u.disabled and u.idp_revoked_at is null and u.id = any($arr) group by u.id"""
+                  .query[(UUID, List[UUID])].to[List]
               lockedOut <-
               (fr"select x from unnest($arr::uuid[]) x join page on page.id = $pageId where" ++ lockedOutForFr(fr"x"))
                 .query[UUID].to[List].map(_.toSet)
             } yield us.flatMap {
-              (id, sub, gids, gext) =>
-                val role =
-                  if AgentAccounts.isAdmin(sub, gext, adminGroups) then Some(Role.Edit)
-                  else
-                    Acl.resolve(
-                      chain,
-                      wsAcl,
-                      ws.flatMap(_.defaultRole),
-                      gids.map(Principal(PrincipalType.Group, _)).toSet + Principal(PrincipalType.User, id)
-                    )
-                role.map(r => id -> (if r == Role.Edit && lockedOut(id) then Role.View else r))
+              (id, gids) =>
+                Acl.resolve(
+                  chain,
+                  wsAcl,
+                  ws.flatMap(_.defaultRole),
+                  gids.map(Principal(PrincipalType.Group, _)).toSet + Principal(PrincipalType.User, id)
+                ).map(r => id -> (if r == Role.Edit && lockedOut(id) then Role.View else r))
             }.toMap
         }
       }
+
+  // ---------------------------------------------------------------- 管理画面（共有の有無によらない. 管理者だけに返す）
+
+  /** すべてのワークスペース（ゴミ箱のものは除く. 名前順）. */
+  def adminWorkspaces: IO[List[AdminWorkspace]] = tx(
+    (fr"""select w.id, w.name, w.default_role, u.name,
+                 count(a.*) filter (where a.principal_type = ${PrincipalType.User}),
+                 count(a.*) filter (where a.principal_type = ${PrincipalType.Group}),
+                 count(a.*) filter (where a.role = ${Role.Edit}),
+                 (select count(*) from page p where p.workspace_id = w.id and p.deleted_at is null
+                    and (not p.inherit_acl or exists(select 1 from page_acl x where x.page_id = p.id and""" ++
+      notExpired("x.expires_at") ++ fr""")))
+          from workspace w left join app_user u on u.id = w.created_by
+          left join workspace_acl a on a.workspace_id = w.id and""" ++ notExpired("a.expires_at") ++
+      fr"where w.deleted_at is null group by w.id, w.name, w.default_role, u.name order by w.name, w.id")
+      .query[AdminWorkspace].to[List]
+  )
+
+  def adminWorkspace(id: UUID): IO[Option[Workspace]] = tx(getWorkspaceC(id))
+
+  /** ワークスペースの中で、個別の共有設定があるページ（権限を引き継がないものを先に）. */
+  def adminRestrictedPages(wsId: UUID): IO[List[AdminPage]] = tx(
+    (fr"""select p.id, p.title, p.icon, p.inherit_acl, count(a.*) from page p
+          left join page_acl a on a.page_id = p.id and""" ++ notExpired("a.expires_at") ++
+      fr"""where p.workspace_id = $wsId and p.deleted_at is null
+           group by p.id, p.title, p.icon, p.inherit_acl having not p.inherit_acl or count(a.*) > 0
+           order by p.inherit_acl, p.title, p.id limit 500""").query[AdminPage].to[List]
+  )
 
   // ---------------------------------------------------------------- page acl
 

@@ -29,6 +29,7 @@ test('管理者: skea 連携の設定（redirect_uri の表示・client_secret �
   const ws = await api(admin, 'POST', '/api/workspaces', { name: 'skea 設定の確認' })
   const page = await open(browser, admin, `/w/${ws.id}`)
   await page.getByTestId('user-menu').click()
+  await page.getByTestId('admin-open').click()
   await page.getByTestId('admin-integrations').click()
   await expect(page).toHaveURL(/\/admin\/integrations$/)
   await expect(page.getByTestId('skea-redirect-uri')).toHaveText(/\/api\/integrations\/skea\/callback$/)

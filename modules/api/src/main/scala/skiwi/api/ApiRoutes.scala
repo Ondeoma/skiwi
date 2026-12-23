@@ -8,7 +8,7 @@ import org.http4s.*
 import org.http4s.circe.CirceEntityCodec.*
 import sbirds.auth.IdpDirectory
 import skiwi.core.*
-import skiwi.db.{DocStore, OpsStore, PageAcl, ShareStore, Store}
+import skiwi.db.{DocStore, OpsStore, ShareStore, Store}
 
 import java.util.UUID
 
@@ -18,15 +18,15 @@ type AccessChanged = IO[Unit]
 /** REST API（Cookieセッション or APIトークン）。権限のないリソースは存在を隠すため 404、閲覧可だが編集不可は 403。 */
 final class ApiRoutes(protected val store: Store,
                       docs: DocStore,
-                      ops: OpsStore,
+                      protected val ops: OpsStore,
                       protected val sessions: SessionAuth,
-                      audit: Audit,
-                      accessChanged: AccessChanged = IO.unit,
+                      protected val audit: Audit,
+                      protected val accessChanged: AccessChanged = IO.unit,
                       shares: Option[ShareStore] = None,
                       webhooks: Option[WebhookService] = None,
                       databases: Option[skiwi.db.DatabaseStore] = None,
                       automations: Option[Automations] = None,
-                      idp: IdpDirectory = IdpDirectory.none) extends PageRouteSupport {
+                      idp: IdpDirectory = IdpDirectory.none) extends AclRouteSupport {
 
   val routes: HttpRoutes[IO] = HttpRoutes.of[IO] {
 
@@ -114,48 +114,16 @@ final class ApiRoutes(protected val store: Store,
     }
 
   private def getWorkspaceAcl(req: Request[IO], id: UUID): IO[Response[IO]] =
-    withWs(req, id, Role.Edit) {
-      (_, ws, _) =>
-        (store.workspaceAcl(id), store.workspaceAclExpiry(id)).flatMapN((es, ex) => aclView(es, ex)).flatMap(v =>
-          Ok(WorkspaceAclViewDto(ws.defaultRole, v))
-        )
-    }
+    withWs(req, id, Role.Edit)((_, ws, _) => workspaceAclView(ws))
 
+  // 設定者自身が締め出されないよう、自分のEdit権限を保持する
   private def putWorkspaceAcl(req: Request[IO], id: UUID): IO[Response[IO]] =
-    withWs(req, id, Role.Edit) {
-      (s, ws, _) =>
-        body[WorkspaceAclDto](req) { b =>
-          // 設定者自身が締め出されないよう、自分のEdit権限を保持する（管理者以外）
-          val entries =
-            b.entries.map(e => AclEntry(Principal(e.principalType, e.principalId), e.role)).distinctBy(_.principal)
-          val self = AclEntry(Principal(PrincipalType.User, s.user.id), Role.Edit)
-          val safe = if s.isAdmin || entries.exists(_.principal == self.principal) then entries else self :: entries
-          for {
-            before <- store.workspaceAcl(id)
-            res <- store.setWorkspaceAcl(id, b.defaultRole, safe, expiries(b.entries))
-            resp <- res match {
-              case Left(e) => fail(e)
-              case Right(_) =>
-                audit.log(
-                  s,
-                  "workspace.acl",
-                  "workspace",
-                  id,
-                  Json.obj("defaultRole" -> b.defaultRole.map(_.asString).asJson, "entries" -> aclJson(safe))
-                ) *>
-                  notifyShared(
-                    s,
-                    None,
-                    Some(ws.name),
-                    granted(before, safe),
-                    Some(id),
-                    b.notifyByMail.getOrElse(true)
-                  ) *>
-                  accessChanged *> NoContent()
-            }
-          } yield resp
-        }
-    }
+    withWs(req, id, Role.Edit)((s, ws, _) =>
+      body[WorkspaceAclDto](req)(saveWorkspaceAcl(s, ws, _) { es =>
+        val self = Principal(PrincipalType.User, s.user.id)
+        if es.exists(_.principal == self) then es else AclEntry(self, Role.Edit) :: es
+      })
+    )
 
   private def getWorkspacePages(req: Request[IO], id: UUID): IO[Response[IO]] =
     authed(req) { s =>
@@ -334,44 +302,19 @@ final class ApiRoutes(protected val store: Store,
     }
 
   private def getPageAcl(req: Request[IO], id: UUID): IO[Response[IO]] =
-    withPage(req, id, Role.Edit) {
-      (_, _, _) =>
-        store.getPageAcl(id).flatMap {
-          case None => err(ErrorCode.PageNotFound)
-          case Some(a) => aclView(a.entries, a.expires).flatMap(v => Ok(AclViewDto(a.inherit, v)))
-        }
-    }
+    withPage(req, id, Role.Edit)((_, _, _) => pageAclView(id))
 
+  // 継承を止める場合、設定者本人が締め出されないよう自分のEditを追加する
   private def putPageAcl(req: Request[IO], id: UUID): IO[Response[IO]] =
-    withPage(req, id, Role.Edit) {
-      (s, _, _) =>
-        body[AclDto](req) { b =>
-          val entries =
-            b.entries.map(e => AclEntry(Principal(e.principalType, e.principalId), e.role)).distinctBy(_.principal)
-          // 継承を止める場合、設定者本人が締め出されないよう自分のEditを追加する（管理者を除く）
-          val selfP = Principal(PrincipalType.User, s.user.id)
-          val safe =
-            if !b.inherit && !s.isAdmin && !s.principals.exists(p => entries.exists(_.principal == p)) then
-              AclEntry(selfP, Role.Edit) :: entries
-            else entries
-          for {
-            before <- store.getPageAcl(id).map(_.fold(List.empty[AclEntry])(_.entries))
-            ok <- store.setPageAcl(id, PageAcl(b.inherit, safe, expiries(b.entries)))
-            resp <-
-              if !ok then err(ErrorCode.PageNotFound)
-              else
-                audit.log(
-                  s,
-                  "page.acl",
-                  "page",
-                  id,
-                  Json.obj("inherit" -> b.inherit.asJson, "entries" -> aclJson(safe))
-                ) *>
-                  notifyShared(s, Some(id), None, granted(before, safe), mail = b.notifyByMail.getOrElse(true)) *>
-                  accessChanged *> NoContent()
-          } yield resp
+    withPage(req, id, Role.Edit)((s, _, _) =>
+      body[AclDto](req)(b =>
+        savePageAcl(s, id, b) { es =>
+          if !b.inherit && !s.principals.exists(p => es.exists(_.principal == p)) then
+            AclEntry(Principal(PrincipalType.User, s.user.id), Role.Edit) :: es
+          else es
         }
-    }
+      )
+    )
 
   private def getPageWatch(req: Request[IO], id: UUID): IO[Response[IO]] =
     withPage(req, id, Role.View)((s, _, _) => watchState(id, s).flatMap(Ok(_)))
@@ -494,63 +437,6 @@ final class ApiRoutes(protected val store: Store,
       case (None, Some("first")) => Right(Placement.First)
       case (None, Some(other)) => Left(s"置き場所が正しくありません: $other")
     }
-
-  private def aclView(entries: List[AclEntry], expires: Map[Principal, java.time.Instant]): IO[List[AclEntryViewDto]] =
-    ops.principalNames(entries.map(_.principal.id)).map { names =>
-      entries.map { e =>
-        val n = names.get(e.principal.id)
-        AclEntryViewDto(
-          e.principal.tpe,
-          e.principal.id,
-          e.role,
-          n.fold("(不明)")(_.name),
-          n.flatMap(_.detail),
-          expires.get(e.principal)
-        )
-      }
-    }
-
-  /** 期限付きのエントリ（過去の日時は無視する） */
-  private def expiries(es: List[AclEntryDto]): Map[Principal, java.time.Instant] = {
-    val now = java.time.Instant.now()
-    es.collect {
-      case e if e.expiresAt.exists(_.isAfter(now)) => Principal(e.principalType, e.principalId) -> e.expiresAt.get
-    }.toMap
-  }
-
-  private def aclJson(entries: List[AclEntry]): Json =
-    entries.map(e =>
-      Json.obj(
-        "type" -> e.principal.tpe.asString.asJson,
-        "id" -> e.principal.id.toString.asJson,
-        "role" -> e.role.asString.asJson
-      )
-    ).asJson
-
-  /** 新たに付与された（または権限が上がった）プリンシパル。共有通知の対象。 */
-  private def granted(before: List[AclEntry], after: List[AclEntry]): List[(Principal, Role)] = {
-    val old = before.map(e => e.principal -> e.role).toMap
-    after.collect { case e if old.get(e.principal).forall(_ < e.role) => e.principal -> e.role }
-  }
-
-  /** 共有通知を画面の中の通知と（mail なら）メールアウトボックスに積む（本人は除く）。 */
-  private def notifyShared(s: AuthSession,
-                           pageId: Option[UUID],
-                           wsName: Option[String],
-                           grants: List[(Principal, Role)],
-                           wsId: Option[UUID] = None,
-                           mail: Boolean = true): IO[Unit] =
-    grants.groupMap(_._2)(_._1).toList.traverse_ {
-      (role, ps) =>
-        ops.expandToUsers(ps).flatMap { users =>
-          val to = users - s.user.id
-          pageId match {
-            case Some(pid) => ops.enqueueShared(pid, to, s.user.name, role.asString, mail).void
-            case None =>
-              ops.enqueueSharedWorkspace(to, s.user.name, role.asString, wsName.getOrElse(""), wsId, mail).void
-          }
-        }
-    }.handleErrorWith(e => sbirds.observe.Log.report(ErrorCode.NotifyEnqueueFailed, s"share: $e", e))
 
   private def versionDto(v: skiwi.db.VersionMeta) = VersionDto(v.id, v.createdAt, v.label, v.createdBy, v.authors)
 

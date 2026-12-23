@@ -201,23 +201,33 @@ object DialogsApi {
     )
   ).asJson
 
-  def pageAcl(id: String): Future[PageAcl] = get[PageAcl](s"/api/pages/${Api.seg(id)}/acl")
+  /** 共有の設定の API. admin なら、共有されていないものも扱える管理の API */
+  private def aclPath(kind: String, id: String, admin: Boolean) =
+    s"/api/${if (admin) "admin/" else ""}$kind/${Api.seg(id)}/acl"
+
+  def pageAcl(id: String, admin: Boolean = false): Future[PageAcl] = get[PageAcl](aclPath("pages", id, admin))
 
   /** notifyByMail: 新しく共有した相手にメールで知らせるか */
-  def setPageAcl(id: String, inherit: Boolean, entries: List[AclEntry], notifyByMail: Boolean): Future[Unit] =
+  def setPageAcl(id: String,
+                 inherit: Boolean,
+                 entries: List[AclEntry],
+                 notifyByMail: Boolean,
+                 admin: Boolean = false): Future[Unit] =
     put0(
-      s"/api/pages/${Api.seg(id)}/acl",
+      aclPath("pages", id, admin),
       Json.obj("inherit" -> inherit.asJson, "entries" -> strip(entries), "notifyByMail" -> notifyByMail.asJson)
     )
 
-  def workspaceAcl(id: String): Future[WorkspaceAcl] = get[WorkspaceAcl](s"/api/workspaces/${Api.seg(id)}/acl")
+  def workspaceAcl(id: String, admin: Boolean = false): Future[WorkspaceAcl] =
+    get[WorkspaceAcl](aclPath("workspaces", id, admin))
 
   def setWorkspaceAcl(id: String,
                       defaultRole: Option[String],
                       entries: List[AclEntry],
-                      notifyByMail: Boolean): Future[Unit] =
+                      notifyByMail: Boolean,
+                      admin: Boolean = false): Future[Unit] =
     put0(
-      s"/api/workspaces/${Api.seg(id)}/acl",
+      aclPath("workspaces", id, admin),
       Json.obj("defaultRole" -> defaultRole.asJson, "entries" -> strip(entries), "notifyByMail" -> notifyByMail.asJson)
     )
 

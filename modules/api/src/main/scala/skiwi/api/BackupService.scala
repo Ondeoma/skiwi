@@ -32,7 +32,7 @@ final class BackupService(store: Store,
   private val base = publicUrl.stripSuffix("/")
 
   /** すべてのページを読むための管理者の権限 */
-  private val system = AuthSession(User(new UUID(0, 0), "system", None, "バックアップ"), Nil, isAdmin = true)
+  private val system = AuthSession(User(new UUID(0, 0), "system", None, "バックアップ"), Nil, isAdmin = false, AuthVia.System)
 
   private def safeName(s: String) = {
     val x = s.replaceAll("""[\\/:*?"<>|\u0000-\u001f]""", "_").trim.take(80)

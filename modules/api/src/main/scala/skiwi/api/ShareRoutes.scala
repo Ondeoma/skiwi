@@ -62,6 +62,7 @@ final class ShareRoutes(protected val store: Store,
     case req @ DELETE -> Root / "api" / "pages" / UUIDVar(id) / "share" => deletePageShare(req, id)
     case req @ PUT -> Root / "api" / "pages" / UUIDVar(id) / "guest-slug" => putPageGuestSlug(req, id)
     case req @ GET -> Root / "api" / "admin" / "shares" => getAdminShares(req)
+    case req @ DELETE -> Root / "api" / "admin" / "shares" / UUIDVar(id) => deleteAdminShare(req, id)
   }
 
   private def getPageShare(req: Request[IO], id: UUID): IO[Response[IO]] =
@@ -209,12 +210,17 @@ final class ShareRoutes(protected val store: Store,
 
   private def deletePageShare(req: Request[IO], id: UUID): IO[Response[IO]] =
     withEditor(req, id) {
-      (s, p) =>
-        shares.delete(id).flatMap { removed =>
-          (if removed then audit.log(s, "page.public.disable", "page", id, Json.obj("title" -> p.title.asJson))
-           else IO.unit) *> NoContent()
-        }
+      (s, p) => stopShare(s, id, p.title)
     }
+
+  // 管理者は、共有されていないページの公開も止められる（公開中のページの一覧から）
+  private def deleteAdminShare(req: Request[IO], id: UUID): IO[Response[IO]] =
+    admin(req)(s => store.pageTitle(id).flatMap(_.fold(err(ErrorCode.PageNotFound))(stopShare(s, id, _))))
+
+  private def stopShare(s: AuthSession, id: UUID, title: String): IO[Response[IO]] =
+    shares.delete(id).flatMap(removed =>
+      audit.log(s, "page.public.disable", "page", id, Json.obj("title" -> title.asJson)).whenA(removed) *> NoContent()
+    )
 
   private def putPageGuestSlug(req: Request[IO], id: UUID): IO[Response[IO]] =
     withEditor(req, id) {
