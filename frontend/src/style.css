@@ -21,6 +21,14 @@
 * { box-sizing: border-box; }
 html, body, #app { height: 100%; margin: 0; }
 body { background: var(--bg); color: var(--fg); line-height: 1.7; }
+/* 管理の画面: どのタブも同じ幅にする. 縦のスクロールバーの有無でも横にずれないように、その場所を空けておく */
+.admin-page { max-width: 1100px; margin: 0 auto; padding: 1.5rem; }
+.admin-page h1 { font-size: 1.4rem; }
+/* 表は、狭い画面では画面ごとではなく表だけを横に動かす */
+.admin-page .table-scroll { overflow-x: auto; }
+.admin-page th { white-space: nowrap; }
+html:has(.admin-page) { scrollbar-gutter: stable; }
+@media (max-width: 640px) { .admin-page { padding: 1rem; } }
 button { font: inherit; cursor: pointer; border: 1px solid var(--line); background: transparent; color: inherit; border-radius: 6px; padding: 2px 8px; }
 button:hover { background: var(--hover); }
 input { font: inherit; color: inherit; }

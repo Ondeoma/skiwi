@@ -27,40 +27,40 @@ def rows(s: State): List[AdminShare] = s.rows.getOrElse(Nil)
 </script>
 
 <template>
-  <main class="wrap">
+  <main class="admin-page">
     <AdminTabs current="/admin/shares" />
     <h1>🌐 ゲストに公開中のページ</h1>
     <p class="muted">リンクを知っていればログインなしで閲覧できるページです（子ページを含む設定のものは、その下も公開されています）。</p>
     <p v-if="s.rows.failed" class="error">{{ s.rows.errorMessage }}</p>
     <p v-else-if="!s.rows.ready.v" class="muted">読み込み中…</p>
     <p v-else-if="rows(s).isEmpty" class="muted">公開中のページはありません。</p>
-    <table v-else data-testid="admin-shares">
-      <thead><tr><th>ページ</th><th>ワークスペース</th><th>公開した人・日時</th><th>子ページ</th><th>公開期間</th><th>パスワード</th><th></th></tr></thead>
-      <tr v-for="r in rows(s)" :key="r.pageId" :class='if (r.share.expired) "expired" else ""'>
-        <td><a :href='"/w/" + r.workspaceId + "/p/" + r.pageId' @click='Nav.link(event, "/w/" + r.workspaceId + "/p/" + r.pageId)'>{{ r.icon.getOrElse("📄") }} {{ title(r) }}</a></td>
-        <td>{{ r.workspaceName }}</td>
-        <td class="small">{{ r.share.createdBy.getOrElse("（不明）") }}<br>{{ Ui.date(r.share.createdAt) }}</td>
-        <td>{{ if (r.share.includeChildren) "含む" else "—" }}</td>
-        <td class="small">
-          <template v-if="r.share.startsAt.isDefined">{{ r.share.startsAt.fold("")(Ui.date) }} から<br></template>{{ period(r) }}
-          <span v-if="r.share.expired" class="badge">期限切れ</span><span v-else-if="r.share.notStarted" class="badge">公開前</span>
-          <span v-if='r.share.mode == "pinned"' class="badge pin">版を固定</span><span v-if="r.share.indexable" class="badge pin">検索エンジン</span>
-        </td>
-        <td>{{ if (r.share.hasPassword) "🔑 あり" else "なし" }}</td>
-        <td>
-          <div class="acts">
-            <a :href="AdminApi.shareUrl(r.share.slug.getOrElse(r.share.token))" target="_blank" rel="noopener">開く</a>
-            <button @click="stop(s, r)">公開を停止</button>
-          </div>
-        </td>
-      </tr>
-    </table>
+    <div v-else class="table-scroll">
+      <table data-testid="admin-shares">
+        <thead><tr><th>ページ</th><th>ワークスペース</th><th>公開した人・日時</th><th>子ページ</th><th>公開期間</th><th>パスワード</th><th></th></tr></thead>
+        <tr v-for="r in rows(s)" :key="r.pageId" :class='if (r.share.expired) "expired" else ""'>
+          <td><a :href='"/w/" + r.workspaceId + "/p/" + r.pageId' @click='Nav.link(event, "/w/" + r.workspaceId + "/p/" + r.pageId)'>{{ r.icon.getOrElse("📄") }} {{ title(r) }}</a></td>
+          <td>{{ r.workspaceName }}</td>
+          <td class="small">{{ r.share.createdBy.getOrElse("（不明）") }}<br>{{ Ui.date(r.share.createdAt) }}</td>
+          <td>{{ if (r.share.includeChildren) "含む" else "—" }}</td>
+          <td class="small">
+            <template v-if="r.share.startsAt.isDefined">{{ r.share.startsAt.fold("")(Ui.date) }} から<br></template>{{ period(r) }}
+            <span v-if="r.share.expired" class="badge">期限切れ</span><span v-else-if="r.share.notStarted" class="badge">公開前</span>
+            <span v-if='r.share.mode == "pinned"' class="badge pin">版を固定</span><span v-if="r.share.indexable" class="badge pin">検索エンジン</span>
+          </td>
+          <td>{{ if (r.share.hasPassword) "🔑 あり" else "なし" }}</td>
+          <td>
+            <div class="acts">
+              <a :href="AdminApi.shareUrl(r.share.slug.getOrElse(r.share.token))" target="_blank" rel="noopener">開く</a>
+              <button @click="stop(s, r)">公開を停止</button>
+            </div>
+          </td>
+        </tr>
+      </table>
+    </div>
   </main>
 </template>
 
 <style scoped>
-.wrap { max-width: 1100px; margin: 0 auto; padding: 1.5rem; }
-h1 { font-size: 1.4rem; }
 table { width: 100%; border-collapse: collapse; font-size: .9rem; }
 th { text-align: left; font-size: .78rem; color: var(--muted); border-bottom: 1px solid var(--line); padding: .4rem; }
 td { border-bottom: 1px solid var(--line); padding: .45rem .4rem; vertical-align: middle; }

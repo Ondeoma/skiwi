@@ -103,7 +103,7 @@ def keyOpen(s: State, a: AgentDto): Boolean = s.keyFor.v.contains(a.id)
 </script>
 
 <template>
-  <main class="wrap">
+  <main class="admin-page">
     <AdminTabs current="/admin/agents" />
     <h1>🤖 エージェント専用アカウント</h1>
     <div class="about muted">
@@ -161,28 +161,28 @@ def keyOpen(s: State, a: AgentDto): Boolean = s.keyFor.v.contains(a.id)
         <span v-if="s.keyError.v.nonEmpty" class="error">{{ s.keyError }}</span>
       </div>
 
-      <table>
-        <thead><tr><th>キーの用途</th><th>権限</th><th>発行日</th><th>有効期限</th><th>最終使用</th><th>状態</th><th></th></tr></thead>
-        <tbody>
-          <tr v-for="k in a.keys" :key="k.id" :class='if (k.revoked) "revoked" else ""'>
-            <td>{{ k.name }}</td>
-            <td>{{ scopeLabel(k.scope) }}</td>
-            <td>{{ Fmt.date(k.createdAt) }}</td>
-            <td>{{ k.expiresAt.fold("無期限")(Fmt.date) }}</td>
-            <td>{{ k.lastUsedAt.fold("未使用")(Fmt.date) }}</td>
-            <td>{{ if (k.revoked) "失効" else "有効" }}</td>
-            <td><button v-if="!k.revoked" @click="revoke(s, a, k)">失効</button></td>
-          </tr>
-          <tr v-if="a.keys.isEmpty"><td colspan="7" class="muted">発行済みのキーはありません</td></tr>
-        </tbody>
-      </table>
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th>キーの用途</th><th>権限</th><th>発行日</th><th>有効期限</th><th>最終使用</th><th>状態</th><th></th></tr></thead>
+          <tbody>
+            <tr v-for="k in a.keys" :key="k.id" :class='if (k.revoked) "revoked" else ""'>
+              <td>{{ k.name }}</td>
+              <td>{{ scopeLabel(k.scope) }}</td>
+              <td>{{ Fmt.date(k.createdAt) }}</td>
+              <td>{{ k.expiresAt.fold("無期限")(Fmt.date) }}</td>
+              <td>{{ k.lastUsedAt.fold("未使用")(Fmt.date) }}</td>
+              <td>{{ if (k.revoked) "失効" else "有効" }}</td>
+              <td><button v-if="!k.revoked" @click="revoke(s, a, k)">失効</button></td>
+            </tr>
+            <tr v-if="a.keys.isEmpty"><td colspan="7" class="muted">発行済みのキーはありません</td></tr>
+          </tbody>
+        </table>
+      </div>
     </section>
   </main>
 </template>
 
 <style scoped>
-.wrap { max-width: 1000px; margin: 0 auto; padding: 1.5rem; }
-h1 { font-size: 1.4rem; }
 .about p { margin: .4rem 0; line-height: 1.6; }
 .new, .keyform { display: flex; gap: .5rem; margin: 1rem 0; flex-wrap: wrap; align-items: center; }
 .new input, .keyform input { flex: 1; min-width: 220px; padding: .3rem .6rem; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: inherit; }

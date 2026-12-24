@@ -57,7 +57,7 @@ def closed(s: State): Unit = {
 </script>
 
 <template>
-  <main class="wrap">
+  <main class="admin-page">
     <AdminTabs current="/admin/workspaces" />
     <h1>ワークスペース</h1>
     <p class="muted">あなたに共有されていないものも含めた一覧です。ここでは名前と共有の設定だけを扱います。中身を見るには「共有の設定」で自分を加えてください（変更は監査ログに残ります）。</p>
@@ -99,8 +99,6 @@ def closed(s: State): Unit = {
 </template>
 
 <style scoped>
-.wrap { max-width: 1100px; margin: 0 auto; padding: 1.5rem; }
-h1 { font-size: 1.4rem; }
 .filter { display: flex; flex-wrap: wrap; gap: .6rem 1rem; align-items: center; margin: 1rem 0; }
 .filter input[type=search] { flex: 1 1 16rem; max-width: 24rem; padding: .4rem .6rem; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: inherit; font: inherit; }
 .list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
@@ -113,5 +111,4 @@ h1 { font-size: 1.4rem; }
 .small { font-size: .82rem; }
 .badge { margin-left: .4rem; font-size: .72rem; color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; white-space: nowrap; }
 .badge.warn { color: var(--danger); border-color: var(--danger); }
-@media (max-width: 640px) { .wrap { padding: 1rem; } }
 </style>

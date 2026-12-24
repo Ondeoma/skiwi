@@ -77,7 +77,7 @@ def secretPlaceholder(s: State): String =
 </script>
 
 <template>
-  <main class="wrap">
+  <main class="admin-page">
     <AdminTabs current="/admin/integrations" />
     <h1>🔗 外部サービスとの連携</h1>
     <h2 class="dir">{{ AppNames.self }} → {{ AppNames.of("skea") }}（タスクの表示）</h2>
@@ -139,12 +139,10 @@ def secretPlaceholder(s: State): String =
 
 <style scoped>
 /* フォームの部品（IntegrationSettingsForm）は同じ見た目を自分で持つ */
-.wrap { max-width: 760px; margin: 0 auto; padding: 1.5rem; }
-h1 { font-size: 1.4rem; }
 h2.dir { font-size: 1.1rem; margin: 1.6rem 0 .3rem; padding-bottom: .3rem; border-bottom: 1px solid var(--line); }
 .box { border: 1px solid var(--line); border-radius: 8px; padding: 1rem; margin: 1rem 0; }
 .small { font-size: .8rem; }
-.cfg { display: flex; flex-direction: column; gap: .8rem; }
+.cfg { display: flex; flex-direction: column; gap: .8rem; max-width: 720px; }
 .cfg label { display: flex; flex-direction: column; gap: .2rem; font-size: .9rem; }
 .cfg input { padding: .35rem .5rem; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); }
 .row { display: flex; gap: .8rem; align-items: center; }

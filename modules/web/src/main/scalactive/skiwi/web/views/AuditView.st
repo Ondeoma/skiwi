@@ -52,7 +52,7 @@ def detail(e: AuditDto): String = if (e.detail.asObject.exists(_.nonEmpty)) e.de
 </script>
 
 <template>
-  <div class="wrap">
+  <div class="admin-page">
     <AdminTabs current="/admin/audit" />
     <h1>監査ログ</h1>
     <div class="filters">
@@ -68,32 +68,32 @@ def detail(e: AuditDto): String = if (e.detail.asObject.exists(_.nonEmpty)) e.de
       </select>
     </div>
     <p v-if="s.error.v.nonEmpty" class="error">{{ s.error }}</p>
-    <table>
-      <thead><tr><th>日時</th><th>操作者</th><th>経路</th><th>操作</th><th>対象</th><th>詳細</th></tr></thead>
-      <tbody>
-        <tr v-for="e in s.entries" :key="e.id">
-          <td class="nowrap">{{ Fmt.date(e.at) }}</td>
-          <td>{{ e.actorName.getOrElse("—") }}</td>
-          <td>{{ viaLabels.getOrElse(e.via, e.via) }}</td>
-          <td>{{ labels.getOrElse(e.action, e.action) }}</td>
-          <td class="mono">{{ target(e) }}</td>
-          <td class="mono detail">{{ detail(e) }}</td>
-        </tr>
-      </tbody>
-    </table>
+    <div class="table-scroll">
+      <table>
+        <thead><tr><th>日時</th><th>操作者</th><th>経路</th><th>操作</th><th>対象</th><th>詳細</th></tr></thead>
+        <tbody>
+          <tr v-for="e in s.entries" :key="e.id">
+            <td class="nowrap">{{ Fmt.date(e.at) }}</td>
+            <td>{{ e.actorName.getOrElse("—") }}</td>
+            <td>{{ viaLabels.getOrElse(e.via, e.via) }}</td>
+            <td>{{ labels.getOrElse(e.action, e.action) }}</td>
+            <td class="mono">{{ target(e) }}</td>
+            <td class="mono detail">{{ detail(e) }}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
     <button v-if="!s.done.v && s.entries.v.nonEmpty" class="more" @click="load(s, reset = false)">さらに読み込む</button>
   </div>
 </template>
 
 <style scoped>
-.wrap { max-width: 1200px; margin: 0 auto; padding: 2rem; }
-h1 { font-size: 1.6rem; }
 .filters { margin: .5rem 0 1rem; }
 select { font: inherit; background: var(--bg); color: inherit; border: 1px solid var(--line); border-radius: 6px; padding: .2rem .4rem; }
 table { width: 100%; border-collapse: collapse; font-size: .85rem; }
 th, td { text-align: left; padding: .35rem .5rem; border-bottom: 1px solid var(--line); vertical-align: top; }
 .nowrap { white-space: nowrap; }
 .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .78rem; }
-.detail { max-width: 420px; word-break: break-all; color: var(--muted); }
+.detail { min-width: 14rem; max-width: 420px; word-break: break-all; color: var(--muted); }
 .more { margin: 1rem 0; }
 </style>

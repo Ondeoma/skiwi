@@ -112,13 +112,13 @@ def secretPlaceholder(s: State): String = if (cur(s).exists(_.clientSecretSet)) 
 </template>
 
 <style scoped>
-/* 外部連携の画面（AdminIntegrationsView）の .wrap の中と同じ見た目 */
+/* 外部連携の画面（AdminIntegrationsView）の中と同じ見た目 */
 h3 { font-size: 1rem; margin: 0 0 .3rem; }
 .box { border: 1px solid var(--line); border-radius: 8px; padding: 1rem; margin: 1rem 0; }
 .small { font-size: .8rem; }
 .copy { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
 .copy code { padding: .2rem .4rem; border-radius: 4px; background: var(--hover); word-break: break-all; }
-.cfg { display: flex; flex-direction: column; gap: .8rem; }
+.cfg { display: flex; flex-direction: column; gap: .8rem; max-width: 720px; }
 .cfg label { display: flex; flex-direction: column; gap: .2rem; font-size: .9rem; }
 .cfg input { padding: .35rem .5rem; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); }
 .row { display: flex; gap: .8rem; align-items: center; }

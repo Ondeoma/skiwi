@@ -41,7 +41,7 @@ def onThemeClick(e: org.scalajs.dom.Event): Unit = {
       <span>{{ AppNames.self }}</span>
     </a>
     <IntegrationConnect part="notice" />
-    <AppSwitcher />
+    <AppSwitcher :left="true" />
     <div class="user-wrap">
       <button class="user" :aria-expanded="s.menuOpen.v.toString" aria-haspopup="menu" data-testid="user-menu" :title="userTitle" @click="s.menuOpen := !s.menuOpen.v">
         <Avatar :name="meName" :url="meUrl" :size="28" testid="me-avatar" />
