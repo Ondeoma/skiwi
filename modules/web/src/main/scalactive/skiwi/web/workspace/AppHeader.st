@@ -41,7 +41,8 @@ def onThemeClick(e: org.scalajs.dom.Event): Unit = {
       <span>{{ AppNames.self }}</span>
     </a>
     <IntegrationConnect part="notice" />
-    <AppSwitcher :left="true" />
+    <span class="grow"></span>
+    <AppSwitcher />
     <div class="user-wrap">
       <button class="user" :aria-expanded="s.menuOpen.v.toString" aria-haspopup="menu" data-testid="user-menu" :title="userTitle" @click="s.menuOpen := !s.menuOpen.v">
         <Avatar :name="meName" :url="meUrl" :size="28" testid="me-avatar" />
@@ -84,7 +85,8 @@ def onThemeClick(e: org.scalajs.dom.Event): Unit = {
 .side-open:hover { color: var(--fg); }
 .brand { display: inline-flex; align-items: center; gap: .45rem; color: var(--fg); text-decoration: none; font-weight: 700; font-size: 1.05rem; }
 .brand img { display: block; border-radius: 7px; width: auto; }
-.user-wrap { position: relative; margin-left: auto; }
+.grow { flex: 1; }
+.user-wrap { position: relative; }
 .user { display: grid; place-items: center; border: none; border-radius: 50%; padding: 2px; background: none; }
 .user:hover, .user[aria-expanded="true"] { background: var(--hover); }
 .menu { position: absolute; top: calc(100% + 6px); right: 0; z-index: 200; width: max-content; min-width: 220px; max-width: calc(100vw - 1rem); max-height: calc(100vh - 60px); overflow: auto; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 4px; box-shadow: 0 10px 28px rgba(0,0,0,.2); display: flex; flex-direction: column; }
