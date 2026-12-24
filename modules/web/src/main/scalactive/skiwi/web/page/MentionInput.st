@@ -4,7 +4,6 @@ import skiwi.web.Api
 import skiwi.web.model.DirectoryEntry
 
 import scala.scalajs.concurrent.JSExecutionContext.Implicits.queue
-import scala.scalajs.js
 
 // コメント入力欄. 「@」に続けて名前を入力すると候補を出す. ⌘/Ctrl+Enter で送信.
 // 画面には「@名前」と表示し、model には保存用の @[名前](ユーザーID) の形で入れる.
@@ -98,21 +97,19 @@ def choose(s: State, props: Props, i: Int): Unit = (s.cands.v.lift(i), s.ta.get)
 
 def onKey(s: State, props: Props, ev: dom.Event): Unit = {
   val e = ev.asInstanceOf[dom.KeyboardEvent]
-  if (!e.asInstanceOf[js.Dynamic].isComposing.asInstanceOf[js.UndefOr[Boolean]].getOrElse(false)) {
-    val n = s.cands.v.size
-    if (n > 0 && Set("ArrowDown", "ArrowUp", "Enter", "Tab", "Escape").contains(e.key)) {
-      e.preventDefault()
-      e.key match {
-        case "ArrowDown" => s.sel := (s.sel.v + 1) % n
-        case "ArrowUp" => s.sel := (s.sel.v - 1 + n) % n
-        case "Escape" => s.cands := Nil
-        case _ => choose(s, props, s.sel.v)
-      }
-    } else if (e.key == "Enter" && (e.metaKey || e.ctrlKey)) {
-      e.preventDefault()
-      props.onSubmit(())
-    } else if (e.key == "Escape") props.onCancel(())
-  }
+  val n = s.cands.v.size
+  if (n > 0 && Set("ArrowDown", "ArrowUp", "Enter", "Tab", "Escape").contains(e.key)) {
+    e.preventDefault()
+    e.key match {
+      case "ArrowDown" => s.sel := (s.sel.v + 1) % n
+      case "ArrowUp" => s.sel := (s.sel.v - 1 + n) % n
+      case "Escape" => s.cands := Nil
+      case _ => choose(s, props, s.sel.v)
+    }
+  } else if (e.key == "Enter" && (e.metaKey || e.ctrlKey)) {
+    e.preventDefault()
+    props.onSubmit(())
+  } else if (e.key == "Escape") props.onCancel(())
 }
 
 def autosize(s: State): Unit = s.ta.foreach { el =>
@@ -126,7 +123,7 @@ def candCls(s: State, i: Int) = s.sel.mapC(x => if (x == i) "active" else "")
 <template>
   <div class="mi">
     <textarea ref="s.ta" :value="s.display" :placeholder="props.placeholder" rows="2"
-      data-testid="comment-input" @input="onInput(s, props)" @keydown="onKey(s, props, event)"></textarea>
+      data-testid="comment-input" @input="onInput(s, props)" @keydown.noime="onKey(s, props, event)"></textarea>
     <div v-if="s.cands.mapC(_.nonEmpty)" class="cands" role="listbox">
       <button v-for="c in s.cands.mapC(_.zipWithIndex)" :key="c._1.id" :class="candCls(s, c._2)" @mousedown.prevent="choose(s, props, c._2)" @mouseenter="s.sel := c._2">
         👤 {{ c._1.name }} <small>{{ c._1.detail.getOrElse("") }}</small>

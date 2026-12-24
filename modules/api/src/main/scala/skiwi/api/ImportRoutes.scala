@@ -313,12 +313,13 @@ final class ImportRoutes(protected val store: Store,
             else EitherT(store.movePage(p.id, parent, Placement.Last)).semiflatTap(_ => accessChanged)
           }
       }
+      // 閲覧の制限は、本文より先に付ける（制限の付く前の本文を、ほかの人に見せない）
+      _ <- EitherT.liftF(b.restrict.traverse_(r => restrict(page.id, r, warnings)))
       unresolved <- b.markdown match {
         case None => EitherT.rightT[IO, AppError](existing.fold(List.empty[String])(_.unresolved))
         case Some(md) => writeBody(s, ws, ref, page.id, md, editor, existing.nonEmpty)
       }
       _ <- EitherT.liftF(b.labels.traverse_(ls => store.setLabels(page.id, Labels.normalize(ls))))
-      _ <- EitherT.liftF(b.restrict.traverse_(r => restrict(page.id, r, warnings)))
       added <- EitherT.liftF(addComments(s, ws, page.id, b.comments, b.createPeople, warnings))
       // 本文・ラベル・権限の書き込みで更新日時が変わるので、最後に元の日時にする
       _ <- EitherT.liftF(imports.setPageMeta(
@@ -366,12 +367,13 @@ final class ImportRoutes(protected val store: Store,
       ImportMarkdown.convert(md, ImportMarkdown.Refs(ws, pages, atts))
     )
 
-  /** 閲覧の制限. 編集できる人は閲覧もできる. 見つからない人・グループは警告にする. */
+  /** 閲覧の制限. 編集できる人は閲覧もできる. 見つからない人・グループと、取り込みで作った名前だけの人は、入れずに警告にする. */
   private def restrict(pageId: UUID, r: ImportRestrictReq, warnings: mutable.Buffer[String]): IO[Unit] = {
     def principal(key: String): IO[Option[Principal]] =
       imports.findGroup(key).flatMap {
         case Some(g) => IO.pure(Some(Principal(PrincipalType.Group, g)))
-        case None => person(Some(key), create = false, warnings).map(_.map(Principal(PrincipalType.User, _)))
+        case None => realPerson(key).flatTap(u => IO(warnings += s"人が見つかりません: $key").whenA(u.isEmpty))
+            .map(_.map(Principal(PrincipalType.User, _)))
       }
     for {
       edit <- r.edit.distinct.traverse(principal).map(_.flatten)
@@ -391,31 +393,36 @@ final class ImportRoutes(protected val store: Store,
                           warnings: mutable.Buffer[String]): IO[Int] =
     if cs.isEmpty then IO.pure(0)
     else
-      imports.comments(ws, pageId).flatMap { before =>
+      (for {
+        before <- imports.comments(ws, pageId)
+        // 同じ人を何度も（IdP にも）探さないよう、先にまとめて探す
+        names = cs.filterNot(c => before.contains(c.ref.trim) || c.body.trim.isEmpty).flatMap(_.author).distinct
+        people <- names.traverse(a => person(Some(a), create, warnings).tupleLeft(a)).map(_.toMap)
+      } yield (before, people)).flatMap { (before, people) =>
         cs.foldLeftM((before, 0)) {
           case ((done, n), c) =>
             val ref = c.ref.trim
             if ref.isEmpty || ref.length > 200 || done.contains(ref) || c.body.trim.isEmpty then IO.pure((done, n))
-            else
-              person(c.author, create, warnings).flatMap { author =>
-                // 人が見つからなければ、呼び出した人の投稿にして、元の投稿者を本文の頭に書く
-                val body = (author, c.author.map(_.trim).filter(_.nonEmpty)) match {
-                  case (None, Some(a)) => s"（元の投稿者: $a）\n${c.body}"
-                  case _ => c.body
-                }
-                val thread = c.replyTo.flatMap(r => done.get(r.trim)).map(_._2)
-                imports.addComment(
-                  ws,
-                  ref,
-                  pageId,
-                  thread,
-                  body.take(MaxComment),
-                  author.getOrElse(s.user.id),
-                  c.at,
-                  c.resolved,
-                  c.quote.map(_.trim).filter(_.nonEmpty).map(_.take(1000))
-                ).map(id => (done + (ref -> (id, thread.getOrElse(id))), n + 1))
+            else {
+              val author = c.author.flatMap(people.getOrElse(_, None))
+              // 人が見つからなければ、呼び出した人の投稿にして、元の投稿者を本文の頭に書く
+              val body = (author, c.author.map(_.trim).filter(_.nonEmpty)) match {
+                case (None, Some(a)) => s"（元の投稿者: $a）\n${c.body}"
+                case _ => c.body
               }
+              val thread = c.replyTo.flatMap(r => done.get(r.trim)).map(_._2)
+              imports.addComment(
+                ws,
+                ref,
+                pageId,
+                thread,
+                body.take(MaxComment),
+                author.getOrElse(s.user.id),
+                c.at,
+                c.resolved,
+                c.quote.map(_.trim).filter(_.nonEmpty).map(_.take(1000))
+              ).map(id => (done + (ref -> (id, thread.getOrElse(id))), n + 1))
+            }
         }.map(_._2)
       }
 
@@ -432,7 +439,9 @@ final class ImportRoutes(protected val store: Store,
                 render(ws, p.pageId, md).flatMap { res =>
                   if res.unresolved.toSet == p.unresolved.toSet then IO.pure((n, left + (p.ref -> p.unresolved)))
                   else
-                    writer.write(p.pageId, s.user.id, res.blocks, None)(old => Right((0, old.size))).flatMap {
+                    writer.write(p.pageId, s.user.id, res.blocks, Some("参照を解決し直す前"))(old =>
+                      Right((0, old.size))
+                    ).flatMap {
                       case Left(_) => IO.pure((n, left + (p.ref -> p.unresolved)))
                       case Right(_) =>
                         imports.putPage(ws, p.ref, p.pageId, Some(md), res.unresolved).as(

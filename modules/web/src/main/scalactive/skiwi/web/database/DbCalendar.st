@@ -15,7 +15,8 @@ case class Props(rows: List[DbRow],
                  onSet: (DbRow, DbProp, Json) => Unit = (_, _, _) => (),
                  onAdd: (Map[String, Json], String) => Unit = (_, _) => ())
 
-case class State(dragRow: RV[Option[String]] = RV(None), dropDay: RV[Option[String]] = RV(None))
+// 項目のドラッグ（行と、落とし先の日）
+case class State(dnd: DragDrop[String, String] = useDragDrop())
 
 def initState() = State()
 
@@ -57,23 +58,16 @@ def shiftMonth(props: Props, n: Int): Unit = {
 def dayClass(s: State, props: Props, d: js.Date): String = {
   val k = Db.ymd(d)
   "day" + (if (d.getMonth() != monthDate(props).getMonth()) " out" else "") + (if (k == today) " today" else "") +
-    (if (s.dropDay.v.contains(k)) " drop" else "")
+    (if (s.dnd.isOver(k)) " drop" else "")
 }
 
-def over(s: State, e: org.scalajs.dom.Event, day: String): Unit = { e.preventDefault(); s.dropDay := Some(day) }
-
-def dropOnDay(s: State, props: Props, e: org.scalajs.dom.Event, day: String): Unit = {
-  e.preventDefault()
-  val r = props.rows.find(x => s.dragRow.v.contains(x.page.id))
-  s.dragRow := None
-  s.dropDay := None
-  for (p <- props.dateProp; r <- r) if (!dateOf(props, r).contains(day)) props.onSet(r, p, Json.fromString(day))
+def dropOnDay(s: State, props: Props, e: org.scalajs.dom.Event): Unit = s.dnd.drop(e) { (id, day) =>
+  for (p <- props.dateProp; r <- props.rows.find(_.page.id == id)) if (!dateOf(props, r).contains(day)) props.onSet(r, p, Json.fromString(day))
 }
 
 def add(props: Props, day: String): Unit = props.dateProp.foreach(p => props.onAdd(Map(p.id -> Json.fromString(day)), day))
 
 def href(props: Props, r: DbRow): String = Nav.pageHref(props.wid, r.page.id)
-
 
 def draggable(r: DbRow): String = if (r.page.canEdit) "true" else "false"
 </script>
@@ -91,16 +85,16 @@ def draggable(r: DbRow): String = if (r.page.canEdit) "true" else "false"
       <div class="grid">
         <div v-for="w in Weekdays" :key="w" class="wd">{{ w }}</div>
         <div v-for="d in days(props)" :key="Db.ymd(d)" :class="dayClass(s, props, d)" :data-day="Db.ymd(d)" data-testid="db-day"
-          @dragover="over(s, event, Db.ymd(d))" @dragleave="s.dropDay := None" @drop="dropOnDay(s, props, event, Db.ymd(d))">
+          @dragover="s.dnd.over(Db.ymd(d), event)" @dragleave="s.dnd.leave(event)" @drop="dropOnDay(s, props, event)">
           <div class="dnum">{{ d.getDate().toInt }}<button v-if="props.canEdit" class="ghost dadd" title="この日に追加" @click="add(props, Db.ymd(d))">＋</button></div>
           <a v-for="r in byDay(props, Db.ymd(d))" :key="r.page.id" :href="href(props, r)" class="ev" :draggable="draggable(r)" data-testid="db-event"
-            @click="Nav.link(event, href(props, r))" @dragstart="s.dragRow := Some(r.page.id)" @dragend="s.dragRow := None">{{ r.page.displayTitle }}</a>
+            @click="Nav.link(event, href(props, r))" @dragstart="s.dnd.start(r.page.id, event, r.page.displayTitle)" @dragend="s.dnd.end()">{{ r.page.displayTitle }}</a>
         </div>
       </div>
       <details v-if="undated(props).nonEmpty" class="undated">
         <summary>日付のない項目（{{ undated(props).size }}）</summary>
         <a v-for="r in undated(props)" :key="r.page.id" :href="href(props, r)" class="ev" :draggable="draggable(r)"
-          @click="Nav.link(event, href(props, r))" @dragstart="s.dragRow := Some(r.page.id)" @dragend="s.dragRow := None">{{ r.page.displayTitle }}</a>
+          @click="Nav.link(event, href(props, r))" @dragstart="s.dnd.start(r.page.id, event, r.page.displayTitle)" @dragend="s.dnd.end()">{{ r.page.displayTitle }}</a>
       </details>
     </template>
   </div>

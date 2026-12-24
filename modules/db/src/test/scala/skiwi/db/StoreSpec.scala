@@ -1,8 +1,6 @@
 package skiwi.db
 
-import sbirds.db.*
 import cats.effect.*
-import cats.syntax.all.*
 import skiwi.core.*
 
 import java.time.Instant

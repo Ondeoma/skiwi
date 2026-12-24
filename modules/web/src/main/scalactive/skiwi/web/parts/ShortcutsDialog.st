@@ -1,8 +1,8 @@
 <script lang="scala">
+import io.github.ondeoma.scalactive.st.EventValues.*
 import org.scalajs.dom
 import skiwi.web.{Backdrop, Ui}
 
-import scala.scalajs.js
 
 // キーボードショートカットの一覧.「?」（入力中以外）または ⌘K の「ショートカット一覧」で開く
 case class State(open: RV[Boolean] = RV(false), q: RV[String] = RV(""))
@@ -82,7 +82,7 @@ def show(s: State): Unit = {
 
 def mounted(s: State): Unit = {
   useEventListener[dom.KeyboardEvent](dom.document, "keydown") { e =>
-    if (!e.asInstanceOf[js.Dynamic].isComposing.asInstanceOf[Boolean]) {
+    if (!e.composing) {
       if (s.open.v && e.key == "Escape") s.open := false
       else if (!sbirds.web.Dom.isTyping(e) && e.key == "?" && !e.metaKey && !e.ctrlKey) {
         e.preventDefault()

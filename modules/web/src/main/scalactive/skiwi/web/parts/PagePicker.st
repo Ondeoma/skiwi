@@ -1,11 +1,9 @@
 <script lang="scala">
-import org.scalajs.dom
 import skiwi.web.{Host, Store}
 import skiwi.web.model.*
 import skiwi.web.workspace.WorkspaceApi
 
 import scala.scalajs.concurrent.JSExecutionContext.Implicits.queue
-import scala.scalajs.js
 
 // リンクするページを選ぶ（Host.pickPage で開く）. 空欄のときは開いているワークスペースのページ、入力するとすべてのワークスペースから検索する.
 case class State(q: RV[String] = RV(""),
@@ -58,22 +56,18 @@ def pick(s: State, i: Int): Unit = items(s).lift(i).foreach(p => Host.pagePicker
 
 def close(): Unit = Host.pagePicker.v.foreach(_.trySuccess(None))
 
-def onKey(s: State, e: dom.Event): Unit = {
-  val k = e.asInstanceOf[dom.KeyboardEvent]
-  if (!e.asInstanceOf[js.Dynamic].isComposing.asInstanceOf[Boolean]) {
-    val n = items(s).size
-    if (k.key == "ArrowDown" && n > 0) { e.preventDefault(); s.selected := (s.selected.v + 1) % n }
-    else if (k.key == "ArrowUp" && n > 0) { e.preventDefault(); s.selected := (s.selected.v - 1 + n) % n }
-    else if (k.key == "Enter") { e.preventDefault(); pick(s, s.selected.v) }
-    else if (k.key == "Escape") { e.preventDefault(); close() }
-  }
+/** 選ぶ行を上下に動かす（端の次は反対の端）. */
+def move(s: State, by: Int): Unit = {
+  val n = items(s).size
+  if (n > 0) s.selected := (s.selected.v + by + n) % n
 }
 
 def notFound(s: State): Boolean = s.q.v.trim.nonEmpty && !s.loading.v && items(s).isEmpty
 </script>
 
 <template>
-  <div v-if="Host.pagePicker.v.isDefined" class="backdrop" @mousedown.self="close()" @keydown="onKey(s, event)">
+  <div v-if="Host.pagePicker.v.isDefined" class="backdrop" @mousedown.self="close()" @keydown.down.prevent="move(s, 1)" @keydown.up.prevent="move(s, -1)"
+    @keydown.enter.prevent="pick(s, s.selected.v)" @keydown.esc.prevent="close()">
     <div class="modal" role="dialog" aria-modal="true" aria-label="ページへのリンク" data-testid="page-picker">
       <header>
         <h2>ページへのリンク</h2>

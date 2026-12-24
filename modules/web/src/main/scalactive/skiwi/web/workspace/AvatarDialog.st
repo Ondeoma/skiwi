@@ -27,10 +27,7 @@ def setPreview(s: State, b: Option[dom.Blob]): Unit = {
 def unmounted(s: State): Unit = setPreview(s, None)
 
 def onPick(s: State, e: dom.Event): Unit = {
-  val input = e.target.asInstanceOf[dom.HTMLInputElement]
-  val f = Option(input.files).flatMap(fs => Option(fs.item(0)))
-  input.value = ""
-  f.foreach { file =>
+  sbirds.web.Dom.takeFiles(e).headOption.foreach { file =>
     s.error := ""
     AvatarImage.squareImage(file)
       .map(b => setPreview(s, Some(b)))
@@ -53,15 +50,13 @@ def remove(s: State, p: Props): Unit = run(s, p)(Api.deleteAvatar())
 
 def synced = Store.me.v.exists(_.avatarSynced)
 
-def onKey(p: Props, e: dom.Event): Unit = if (e.asInstanceOf[dom.KeyboardEvent].key == "Escape") p.onClose(())
-
 def meName = Store.me.v.map(_.name).getOrElse("")
 
 def shownUrl(s: State): Option[String] = s.preview.v.orElse(Store.me.v.flatMap(_.avatarUrl))
 </script>
 
 <template>
-  <div class="backdrop" @mousedown="Backdrop.down(event)" @mouseup="Backdrop.up(event)" @click="Backdrop.click(event)(props.onClose(()))" @keydown="onKey(props, event)">
+  <div class="backdrop" @mousedown="Backdrop.down(event)" @mouseup="Backdrop.up(event)" @click="Backdrop.click(event)(props.onClose(()))" @keydown.esc="props.onClose(())">
     <form class="dialog" role="dialog" aria-label="アイコンの設定" data-testid="avatar-dialog" @submit.prevent="save(s, props)">
       <h2>🖼 アイコンの設定</h2>
       <div class="body">

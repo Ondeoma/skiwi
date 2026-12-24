@@ -7,9 +7,6 @@ import skiwi.shared.Titles
 /** ダイアログで共通の小さな補助 */
 object Dlg {
 
-  /** 入力欄の文字を選ぶ */
-  def select(e: dom.Event): Unit = e.target.asInstanceOf[js.Dynamic].select()
-
   def untitled(t: String): String = Titles.display(t)
 
   def untitled(t: Option[String]): String = untitled(t.getOrElse(""))

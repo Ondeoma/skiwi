@@ -1,6 +1,5 @@
 <script lang="scala">
 import skiwi.web.Nav
-import sbirds.web.Dom
 import io.circe.Json
 import io.github.ondeoma.scalactive.reactive.Computed
 import org.scalajs.dom
@@ -43,8 +42,8 @@ final class State(props: Props) {
   val colMenu: RV[Option[String]] = RV(None)
   val colMenuAt: RV[(Double, Double)] = RV((0.0, 0.0))
   val filterOpen: RV[Boolean] = RV(false)
-  val dragRow: RV[Option[String]] = RV(None)
-  val dropCol: RV[Option[String]] = RV(None)
+  /** ボードのカードのドラッグ（行と、落とし先の列） */
+  val dnd: DragDrop[String, String] = useDragDrop()
   // タイムライン・カレンダーの表示範囲（ビューを切り替えても残るようここで持つ）
   val tlZoom: RV[String] = RV("day")
   val tlStart: RV[Double] = RV(Db.weekAgo())
@@ -402,9 +401,6 @@ def addFromTable(s: State, props: Props): Unit = {
   }
 }
 
-def onNewKey(s: State, props: Props, e: dom.Event): Unit =
-  if (e.asInstanceOf[dom.KeyboardEvent].key == "Enter" && !DbDom.composing(e)) addFromTable(s, props)
-
 def addPrompt(s: State, props: Props, values: Map[String, Json], label: String): Unit =
   trimmed(Dialog.prompt(s"新しい項目の名前（$label）", "", okLabel = "追加")).foreach(_.foreach(t => addRow(s, props, t, values)))
 
@@ -571,21 +567,14 @@ def filterOn(s: State): String = if (s.filterOpen.v || filters(s).nonEmpty) "on"
 
 // ---------------------------------------------------------------- ボード
 
-def over(s: State, e: dom.Event, colId: String): Unit = { e.preventDefault(); s.dropCol := Some(colId) }
-
-def dropOn(s: State, props: Props, e: dom.Event, colId: String): Unit = {
-  e.preventDefault()
-  val g = s.groupProp.v
-  val r = s.dragRow.v.flatMap(rowById(s, _))
-  s.dragRow := None
-  s.dropCol := None
-  for (g <- g; r <- r) {
+def dropOn(s: State, e: dom.Event): Unit = s.dnd.drop(e) { (id, colId) =>
+  for (g <- s.groupProp.v; r <- rowById(s, id)) {
     val cur = r.values.get(g.id).flatMap(_.asString).getOrElse("")
     if (cur != colId) setValue(s, r.page.id, g, if (colId.isEmpty) Json.Null else Json.fromString(colId))
   }
 }
 
-def bcolClass(s: State, c: Column): String = if (s.dropCol.v.contains(c.option.id)) "bcol drop" else "bcol"
+def bcolClass(s: State, c: Column): String = if (s.dnd.isOver(c.option.id)) "bcol drop" else "bcol"
 
 def cardProps(s: State): List[DbProp] = s.visibleProps.v.filterNot(p => s.groupProp.v.exists(_.id == p.id)).take(4)
 
@@ -640,24 +629,24 @@ def convertBack(s: State, props: Props): Unit =
 
       <div v-if="s.filterOpen" class="filters" data-testid="db-filters">
         <div v-for="fi in filters(s).zipWithIndex" :key="fi._2" class="frow">
-          <select @change="setFilterProp(s, props, fi._2, Dom.value(event))">
+          <select @change="setFilterProp(s, props, fi._2, event.value)">
             <option v-for="o in fieldOptions(s)" :key="o._1" :value="o._1" :selected="o._1 == fi._1.prop">{{ o._2 }}</option>
           </select>
           <template v-if="Db.needsValue(fi._1.op)">
-            <select v-if='typeOf(s, fi._1.prop) == "select" || typeOf(s, fi._1.prop) == "multi_select"' data-testid="db-filter-value" @change="setFilter(s, props, fi._2, _.copy(value = Some(Dom.value(event))))">
+            <select v-if='typeOf(s, fi._1.prop) == "select" || typeOf(s, fi._1.prop) == "multi_select"' data-testid="db-filter-value" @change="setFilter(s, props, fi._2, _.copy(value = Some(event.value)))">
               <option value="" :selected="fi._1.value.forall(_.isEmpty)">（選ぶ）</option>
               <option v-for="o in propOf(s, fi._1.prop).fold(List.empty[DbOption])(_.opts)" :key="o.id" :value="o.id" :selected="fi._1.value.contains(o.id)">{{ o.name }}</option>
             </select>
-            <select v-else-if='typeOf(s, fi._1.prop) == "checkbox"' @change="setFilter(s, props, fi._2, _.copy(value = Some(Dom.value(event))))">
+            <select v-else-if='typeOf(s, fi._1.prop) == "checkbox"' @change="setFilter(s, props, fi._2, _.copy(value = Some(event.value)))">
               <option value="true" :selected='fi._1.value.contains("true")'>✓ あり</option><option value="false" :selected='fi._1.value.contains("false")'>なし</option>
             </select>
-            <select v-else-if='typeOf(s, fi._1.prop) == "person"' @change="setFilter(s, props, fi._2, _.copy(value = Some(Dom.value(event))))">
+            <select v-else-if='typeOf(s, fi._1.prop) == "person"' @change="setFilter(s, props, fi._2, _.copy(value = Some(event.value)))">
               <option value="" :selected="fi._1.value.forall(_.isEmpty)">（選ぶ）</option><option value="@me" :selected='fi._1.value.contains("@me")'>自分</option>
               <option v-for="u in d(s).users.toList" :key="u._1" :value="u._1" :selected="fi._1.value.contains(u._1)">{{ u._2 }}</option>
             </select>
-            <input v-else :type="filterInputType(s, fi._1.prop)" :value='fi._1.value.getOrElse("")' data-testid="db-filter-input" @change="setFilter(s, props, fi._2, _.copy(value = Some(Dom.value(event))))">
+            <input v-else :type="filterInputType(s, fi._1.prop)" :value='fi._1.value.getOrElse("")' data-testid="db-filter-input" @change="setFilter(s, props, fi._2, _.copy(value = Some(event.value)))">
           </template>
-          <select @change="setFilter(s, props, fi._2, _.copy(op = Dom.value(event)))">
+          <select @change="setFilter(s, props, fi._2, _.copy(op = event.value))">
             <option v-for="o in Db.opsFor(typeOf(s, fi._1.prop))" :key="o._1" :value="o._1" :selected="o._1 == fi._1.op">{{ o._2 }}</option>
           </select>
           <button class="ghost" title="条件を外す" @click="removeFilter(s, props, fi._2)">×</button>
@@ -666,29 +655,29 @@ def convertBack(s: State, props: Props): Unit =
           <button class="ghost" data-testid="db-filter-add" @click="addFilter(s, props)">＋ 条件を追加</button>
           <span class="spacer"></span>
           並べ替え:
-          <select data-testid="db-sort" @change="setSort(s, props, Dom.value(event))">
+          <select data-testid="db-sort" @change="setSort(s, props, event.value)">
             <option value="" :selected="sortValue(s).isEmpty">手動（ページの並び）</option>
             <option v-for="o in sortOptions(s)" :key="o._1" :value="o._1" :selected="o._1 == sortValue(s)">{{ o._2 }}</option>
           </select>
         </div>
         <div v-if='vw(s).tpe == "board"' class="frow">
           列に分ける項目:
-          <select data-testid="db-group-by" @change="patchView(s, props, _.copy(groupBy = orNone(Dom.value(event))))">
+          <select data-testid="db-group-by" @change="patchView(s, props, _.copy(groupBy = orNone(event.value)))">
             <option value="" :selected="vw(s).groupBy.isEmpty">（選ぶ）</option>
             <option v-for="p in selectProps(s)" :key="p.id" :value="p.id" :selected="vw(s).groupBy.contains(p.id)">{{ p.name }}</option>
           </select>
         </div>
         <div v-if='vw(s).tpe == "table" || vw(s).tpe == "list"' class="frow">
           グループ化:
-          <select data-testid="db-group" @change="patchView(s, props, _.copy(group = orNone(Dom.value(event))))">
+          <select data-testid="db-group" @change="patchView(s, props, _.copy(group = orNone(event.value)))">
             <option value="" :selected="vw(s).group.isEmpty">しない</option>
             <option v-for="p in groupableProps(s)" :key="p.id" :value="p.id" :selected="vw(s).group.contains(p.id)">{{ p.name }}</option>
           </select>
-          <label v-if='vw(s).tpe == "table"' class="chk"><input type="checkbox" :checked="!vw(s).subItems.contains(false)" data-testid="db-subitems" @change="patchView(s, props, _.copy(subItems = Some(Dom.checked(event))))"> サブ項目を親の下に表示</label>
+          <label v-if='vw(s).tpe == "table"' class="chk"><input type="checkbox" :checked="!vw(s).subItems.contains(false)" data-testid="db-subitems" @change="patchView(s, props, _.copy(subItems = Some(event.checked)))"> サブ項目を親の下に表示</label>
         </div>
         <div v-if='vw(s).tpe == "gallery"' class="frow">
           表紙:
-          <select data-testid="db-cover" @change="patchView(s, props, _.copy(cover = Some(Dom.value(event))))">
+          <select data-testid="db-cover" @change="patchView(s, props, _.copy(cover = Some(event.value)))">
             <option value="content" :selected='vw(s).cover.forall(_ == "content")'>本文の最初の画像</option>
             <option value="none" :selected='vw(s).cover.contains("none")'>なし</option>
             <option v-for="p in urlProps(s)" :key="p.id" :value="p.id" :selected="vw(s).cover.contains(p.id)">URL の列: {{ p.name }}</option>
@@ -696,19 +685,19 @@ def convertBack(s: State, props: Props): Unit =
         </div>
         <div v-if='vw(s).tpe == "timeline"' class="frow">
           開始:
-          <select data-testid="db-tl-start" @change="patchView(s, props, _.copy(startProp = orNone(Dom.value(event))))">
+          <select data-testid="db-tl-start" @change="patchView(s, props, _.copy(startProp = orNone(event.value)))">
             <option value="" :selected="vw(s).startProp.isEmpty">（選ぶ）</option>
             <option v-for="p in dateProps(s)" :key="p.id" :value="p.id" :selected="vw(s).startProp.contains(p.id)">{{ p.name }}</option>
           </select>
           終了:
-          <select data-testid="db-tl-end" @change="patchView(s, props, _.copy(endProp = orNone(Dom.value(event))))">
+          <select data-testid="db-tl-end" @change="patchView(s, props, _.copy(endProp = orNone(event.value)))">
             <option value="" :selected="vw(s).endProp.isEmpty">（なし: 1日だけ）</option>
             <option v-for="p in dateProps(s)" :key="p.id" :value="p.id" :selected="vw(s).endProp.contains(p.id)">{{ p.name }}</option>
           </select>
         </div>
         <div v-if='vw(s).tpe == "calendar"' class="frow">
           日付の項目:
-          <select data-testid="db-date-prop" @change="patchView(s, props, _.copy(dateProp = orNone(Dom.value(event))))">
+          <select data-testid="db-date-prop" @change="patchView(s, props, _.copy(dateProp = orNone(event.value)))">
             <option value="" :selected="vw(s).dateProp.isEmpty">（選ぶ）</option>
             <option v-for="p in dateProps(s)" :key="p.id" :value="p.id" :selected="vw(s).dateProp.contains(p.id)">{{ p.name }}</option>
           </select>
@@ -760,13 +749,13 @@ def convertBack(s: State, props: Props): Unit =
             </template>
             <tr class="calc" data-testid="db-calc-row">
               <td>
-                <select class="calc-sel" title="集計" @change='setCalc(s, props, "title", Dom.value(event))'>
+                <select class="calc-sel" title="集計" @change='setCalc(s, props, "title", event.value)'>
                   <option value="" :selected='calcOf(s, "title").isEmpty'>{{ if (calcOf(s, "title").nonEmpty) "" else "集計" }}</option><option value="count" :selected='calcOf(s, "title") == "count"'>件数</option>
                 </select>
                 <span class="calc-v">{{ calcText(s, "title", g.items) }}</span>
               </td>
               <td v-for="p in s.visibleProps" :key="p.id">
-                <select class="calc-sel" title="集計" data-testid="db-calc" @change="setCalc(s, props, p.id, Dom.value(event))">
+                <select class="calc-sel" title="集計" data-testid="db-calc" @change="setCalc(s, props, p.id, event.value)">
                   <option value="" :selected="calcOf(s, p.id).isEmpty">{{ if (calcOf(s, p.id).nonEmpty) "（なし）" else "集計" }}</option>
                   <option v-for="f in Db.calcsFor(p.tpe)" :key="f" :value="f" :selected="calcOf(s, p.id) == f">{{ Db.CalcLabel(f) }}</option>
                 </select>
@@ -778,7 +767,7 @@ def convertBack(s: State, props: Props): Unit =
           <tbody>
             <tr v-if="canEdit(s)" class="new">
               <td :colspan="s.visibleProps.v.size + 2">
-                <input v-model="s.newTitle" placeholder="＋ 新しい項目（名前を入力して Enter）" data-testid="db-new-row" @keydown="onNewKey(s, props, event)">
+                <input v-model="s.newTitle" placeholder="＋ 新しい項目（名前を入力して Enter）" data-testid="db-new-row" @keydown.enter="addFromTable(s, props)">
               </td>
             </tr>
           </tbody>
@@ -828,9 +817,9 @@ def convertBack(s: State, props: Props): Unit =
       <div v-else-if='vw(s).tpe == "board"' class="board" data-testid="db-board">
         <p v-if="s.groupProp.v.isEmpty" class="muted">「⚙ 絞り込み・並べ替え」で、列に分ける項目（選択）を選んでください。<template v-if="selectProps(s).isEmpty">先に「選択」の列を追加してください。</template></p>
         <div v-for="c in s.columns" :key="c.option.id" :class="bcolClass(s, c)" data-testid="db-board-col"
-          @dragover="over(s, event, c.option.id)" @dragleave="s.dropCol := None" @drop="dropOn(s, props, event, c.option.id)">
+          @dragover="s.dnd.over(c.option.id, event)" @dragleave="s.dnd.leave(event)" @drop="dropOn(s, event)">
           <div class="bhead"><span :class="tagClass(Some(c.option.color))">{{ c.option.name }}</span><span class="muted small">{{ c.rows.size }}</span></div>
-          <div v-for="r in c.rows" :key="r.page.id" class="card" :draggable="draggable(r)" data-testid="db-card" @dragstart="s.dragRow := Some(r.page.id)" @dragend="s.dragRow := None">
+          <div v-for="r in c.rows" :key="r.page.id" class="card" :draggable="draggable(r)" data-testid="db-card" @dragstart="s.dnd.start(r.page.id, event, r.page.displayTitle)" @dragend="s.dnd.end()">
             <a :href="rowHref(props, r)" class="rlink" @click="Nav.link(event, rowHref(props, r))">{{ iconOf(r) }} {{ r.page.displayTitle }}</a>
             <template v-for="p in cardProps(s)" :key="p.id">
               <div v-if="shown(s, p, r)" class="cprop">

@@ -2,7 +2,6 @@ package skiwi.api
 
 import sbirds.storage.MemoryBlobStore
 
-import sbirds.db.*
 import cats.effect.*
 import cats.syntax.semigroupk.*
 import fs2.Stream

@@ -1,6 +1,5 @@
 <script lang="scala">
 import skiwi.web.AppNames
-import skiwi.web.Nav
 import skiwi.web.Dialog
 
 import scala.concurrent.Future

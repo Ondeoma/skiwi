@@ -1,6 +1,6 @@
 <script lang="scala">
+import io.github.ondeoma.scalactive.st.EventValues.*
 import skiwi.web.Nav
-import sbirds.web.Dom
 import skiwi.shared.Titles
 import io.circe.*
 import io.circe.syntax.*
@@ -79,16 +79,15 @@ def setMode(s: State, m: String): Unit = {
 
 /** 「E」で編集モード（入力欄・エディタ内の入力は除く） */
 def onKey(s: State, props: Props, e: dom.KeyboardEvent): Unit = {
-  val composing = e.asInstanceOf[js.Dynamic].isComposing.asInstanceOf[js.UndefOr[Boolean]].getOrElse(false)
-  if (!composing && !e.metaKey && !e.ctrlKey && !e.altKey && !sbirds.web.Dom.isTyping(e) && e.key.toLowerCase == "e" &&
+  if (!e.composing && !e.metaKey && !e.ctrlKey && !e.altKey && !sbirds.web.Dom.isTyping(e) && e.key.toLowerCase == "e" &&
       canEdit(s, props) && s.mode.v == "view") {
     e.preventDefault()
     setMode(s, "edit")
   }
 }
 
-def onTitleInput(s: State, props: Props, e: dom.Event): Unit = {
-  s.title := e.target.asInstanceOf[dom.HTMLInputElement].value
+def onTitleInput(s: State, props: Props, v: String): Unit = {
+  s.title := v
   s.titleDeb { () =>
     Store.rename(props.pid, s.title.v).failed.foreach(e => Dialog.alert(s"保存できませんでした: ${e.getMessage}"))
   }
@@ -354,14 +353,12 @@ def fitToolbar(el: dom.HTMLElement): Unit = {
 
 def watchToolbar(s: State): Unit = if (!s.toolbarWatching.v) s.toolbarEl.foreach { el =>
   s.toolbarWatching := true
-  val fit: js.Function0[Unit] = () => fitToolbar(el)
-  val ro = js.Dynamic.newInstance(js.Dynamic.global.ResizeObserver)(fit)
-  ro.observe(el)
+  val ro = useResizeObserver(el)((_, _) => fitToolbar(el))
   // ボタンの増減（編集モード・ウォッチ・保護の表示など）でも測り直す
   val mo = new dom.MutationObserver((_, _) => fitToolbar(el))
   mo.observe(el, new dom.MutationObserverInit { childList = true; subtree = true; characterData = true })
   fitToolbar(el)
-  s.cleanups := s.cleanups.v :+ (() => { ro.disconnect(); mo.disconnect() })
+  s.cleanups := s.cleanups.v :+ (() => { ro.abort(); mo.disconnect() })
 }
 
 // ---------------------------------------------------------------- マウント
@@ -486,9 +483,9 @@ def crumbIcon(c: Page): String = c.icon.getOrElse(if (c.isDatabase) "📊" else 
         >{{ if (s.watchState.v.exists(watchOn)) "🔔" else "🔕" }}<span class="lbl"> {{ s.watchState.v.fold("")(watchLabel) }}</span></button>
         <div v-if="s.watchMenu" class="pop watch-pop" data-testid="watch-menu" @mouseleave="s.watchMenu := false">
           <p class="wp-title">このページの通知</p>
-          <label><input type="checkbox" :checked="s.watchState.v.exists(w => effWatch(w)._1)" data-testid="watch-edits" @change='setWatchKind(s, props, "edits", Dom.checked(event))'> 本文の更新</label>
-          <label><input type="checkbox" :checked="s.watchState.v.exists(w => effWatch(w)._2)" data-testid="watch-comments" @change='setWatchKind(s, props, "comments", Dom.checked(event))'> コメント</label>
-          <label><input type="checkbox" :checked="s.watchState.v.exists(w => w.watching && w.subtree)" :disabled="!s.watchState.v.exists(_.watching)" data-testid="watch-subtree" @change="setWatchOpts(s, props, subtree = Some(Dom.checked(event)))"> 子ページも含める</label>
+          <label><input type="checkbox" :checked="s.watchState.v.exists(w => effWatch(w)._1)" data-testid="watch-edits" @change='setWatchKind(s, props, "edits", event.checked)'> 本文の更新</label>
+          <label><input type="checkbox" :checked="s.watchState.v.exists(w => effWatch(w)._2)" data-testid="watch-comments" @change='setWatchKind(s, props, "comments", event.checked)'> コメント</label>
+          <label><input type="checkbox" :checked="s.watchState.v.exists(w => w.watching && w.subtree)" :disabled="!s.watchState.v.exists(_.watching)" data-testid="watch-subtree" @change="setWatchOpts(s, props, subtree = Some(event.checked))"> 子ページも含める</label>
           <p v-if="s.watchState.v.exists(w => w.inherited.isDefined && !w.watching)" class="wp-note" data-testid="watch-inherited">{{ s.watchState.v.fold("")(watchInheritedNote) }}</p>
           <p v-else-if="s.watchState.v.exists(_.inherited.isDefined)" class="wp-note">{{ s.watchState.v.fold("")(watchOverrideNote) }}</p>
           <button v-if="s.watchState.v.exists(_.watching)" class="wp-stop" data-testid="watch-stop" @click="stopWatch(s, props)">ウォッチをやめる</button>
@@ -556,7 +553,7 @@ def crumbIcon(c: Page): String = c.icon.getOrElse(if (c.isDatabase) "📊" else 
         :value="s.title"
         placeholder="無題"
         :readonly="!editing(s, props)"
-        @input="onTitleInput(s, props, event)"
+        @input="onTitleInput(s, props, event.value)"
       >
       <div v-if="pg(props).isLocked" class="lock-banner" data-testid="lock-banner">
         🔒 このページは保護されています{{ lockReason(s) }}

@@ -21,8 +21,9 @@ import java.util.UUID
  * 認証は API トークンか、sruru が MCP 用に出したアクセストークン（OAuth）を Authorization: Bearer で受け付ける（Cookie では使えない）。
  * 各ツールは REST API（api）をそのトークンで内部から呼ぶので、権限・監査ログは REST API と同じになる。
  * 読み取り専用のトークンでは、変更するツール（readOnly でないもの）を呼ぶ前に断る。
+ *
+ * @param oauth Claude Code などに OAuth（sruru）で使わせるとき、リソースのメタデータと 401 の場所の知らせを出す.
  */
-/** oauth: Claude Code などに OAuth（sruru）で使わせるとき、リソースのメタデータと 401 の場所の知らせを出す. */
 final class McpRoutes(api: HttpRoutes[IO],
                       sessions: SessionAuth,
                       publicUrl: String,

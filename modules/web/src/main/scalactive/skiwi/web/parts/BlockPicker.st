@@ -38,7 +38,7 @@ def move(s: State, props: Props, d: Int): Unit = {
 
 def onKey(s: State, props: Props, e: dom.Event): Unit = {
   val k = e.asInstanceOf[dom.KeyboardEvent]
-  if (!e.asInstanceOf[js.Dynamic].isComposing.asInstanceOf[Boolean]) k.key match {
+  k.key match {
     case "ArrowDown" => e.preventDefault(); move(s, props, 1)
     case "ArrowUp" => e.preventDefault(); move(s, props, -1)
     case "Enter" => e.preventDefault(); flat(s, props).lift(s.selected.v).foreach(it => props.onDone(Some(it)))
@@ -49,7 +49,7 @@ def onKey(s: State, props: Props, e: dom.Event): Unit = {
 </script>
 
 <template>
-  <div class="backdrop" @mousedown.self="props.onDone(None)" @keydown="onKey(s, props, event)">
+  <div class="backdrop" @mousedown.self="props.onDone(None)" @keydown.noime="onKey(s, props, event)">
     <div class="modal" role="dialog" aria-modal="true" aria-label="ブロックを挿入" data-testid="block-picker">
       <header>
         <h2>ブロックを挿入</h2>

@@ -2,7 +2,6 @@ package skiwi.db
 
 import sbirds.db.*
 import cats.effect.*
-import cats.syntax.all.*
 import doobie.implicits.*
 import doobie.postgres.implicits.*
 import io.circe.Json

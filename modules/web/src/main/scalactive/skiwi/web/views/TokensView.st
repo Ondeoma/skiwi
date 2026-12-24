@@ -38,7 +38,7 @@ def revoke(s: State, t: TokenDto): Unit = {
     .foreach(ok => if (ok) Api.revokeToken(t.id).foreach(_ => load(s)))
 }
 
-def copy(s: State): Unit = s.created.v.foreach(org.scalajs.dom.window.navigator.clipboard.writeText(_))
+def copy(s: State): Unit = s.created.v.foreach(sbirds.web.Dom.copy(_, ""))
 
 def scopeLabel(scope: String): String = if (scope == "read") "閲覧のみ" else "閲覧・編集"
 </script>

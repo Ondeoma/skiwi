@@ -1,5 +1,4 @@
 <script lang="scala">
-import sbirds.web.Dom
 import org.scalajs.dom
 import skiwi.web.{Api, Ui}
 import skiwi.web.editor.PageLinks
@@ -134,8 +133,8 @@ def secTitle(x: Section): String = x.item.icon.fold("")(_ + " ") + x.item.displa
   <div class="print-root">
     <div class="bar no-print" data-testid="print-bar">
       <b>🖨 PDF・印刷</b>
-      <label><input type="checkbox" :checked="s.children.v" data-testid="print-children" @change='setOpt(s, props, "children", Dom.checked(event))'> 子ページも含める</label>
-      <label><input type="checkbox" :checked="s.toc.v" data-testid="print-toc" @change='setOpt(s, props, "toc", Dom.checked(event))'> 目次を付ける</label>
+      <label><input type="checkbox" :checked="s.children.v" data-testid="print-children" @change='setOpt(s, props, "children", event.checked)'> 子ページも含める</label>
+      <label><input type="checkbox" :checked="s.toc.v" data-testid="print-toc" @change='setOpt(s, props, "toc", event.checked)'> 目次を付ける</label>
       <span class="muted">{{ status(s) }}</span>
       <button class="primary" :disabled="s.loading.v || s.error.v.nonEmpty" data-testid="print-run" @click="printNow()">印刷 / PDFに保存</button>
       <span class="muted small">印刷画面の「送信先」で「PDFに保存」を選んでください</span>

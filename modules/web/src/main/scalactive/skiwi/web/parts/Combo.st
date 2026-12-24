@@ -55,22 +55,19 @@ def choose(s: State, props: Props, o: Opt): Unit = {
 
 def key(s: State, props: Props, e: dom.Event): Unit = {
   val k = e.asInstanceOf[dom.KeyboardEvent]
-  // IME 変換中の Enter は確定に使われるので無視する
-  if (!k.asInstanceOf[scala.scalajs.js.Dynamic].isComposing.asInstanceOf[Boolean]) {
-    val list = filtered(s, props).v
-    k.key match {
-      case "ArrowDown" => k.preventDefault(); if (!s.open.v) openList(s, props) else s.active := math.min(list.size - 1, s.active.v + 1)
-      case "ArrowUp"   => k.preventDefault(); s.active := math.max(0, s.active.v - 1)
-      case "Enter"     => k.preventDefault(); if (s.open.v) list.lift(s.active.v).foreach(choose(s, props, _)) else openList(s, props)
-      case "Escape"    => if (s.open.v) { k.preventDefault(); k.stopPropagation(); s.open := false; s.input.foreach(_.blur()) }
-      case "Tab"       => s.open := false
-      case _           => ()
-    }
+  val list = filtered(s, props).v
+  k.key match {
+    case "ArrowDown" => k.preventDefault(); if (!s.open.v) openList(s, props) else s.active := math.min(list.size - 1, s.active.v + 1)
+    case "ArrowUp"   => k.preventDefault(); s.active := math.max(0, s.active.v - 1)
+    case "Enter"     => k.preventDefault(); if (s.open.v) list.lift(s.active.v).foreach(choose(s, props, _)) else openList(s, props)
+    case "Escape"    => if (s.open.v) { k.preventDefault(); k.stopPropagation(); s.open := false; s.input.foreach(_.blur()) }
+    case "Tab"       => s.open := false
+    case _           => ()
   }
 }
 
-def typed(s: State, e: dom.Event): Unit = {
-  s.q := e.target.asInstanceOf[dom.HTMLInputElement].value
+def typed(s: State, v: String): Unit = {
+  s.q := v
   s.active := 0
   if (!s.open.v) s.open := true
 }
@@ -86,7 +83,7 @@ def selIcon(s: State, props: Props) = selected(s, props).mapC(_.map(_.icon).getO
     <span class="lead">{{ selIcon(s, props) }}</span>
     <input ref="s.input" type="text" :value="shown(s, props)" :placeholder="props.placeholder" :disabled="props.disabled" autocomplete="off"
       :data-testid="props.testid" role="combobox" :aria-expanded="s.open.mapC(_.toString)"
-      @focus="openList(s, props)" @click="openList(s, props)" @input="typed(s, event)" @keydown="key(s, props, event)">
+      @focus="openList(s, props)" @click="openList(s, props)" @input="typed(s, event.value)" @keydown.noime="key(s, props, event)">
     <span class="caret">▾</span>
     <div v-if="s.open" class="list" role="listbox">
       <div v-for="oi in indexed(s, props)" :class="itemClass(s, oi._2)" role="option" @mousedown.prevent="choose(s, props, oi._1)">

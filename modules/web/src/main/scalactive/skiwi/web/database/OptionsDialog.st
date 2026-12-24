@@ -1,5 +1,4 @@
 <script lang="scala">
-import sbirds.web.Dom
 import skiwi.web.Dialog
 import skiwi.web.parts.Modal
 import org.scalajs.dom
@@ -57,7 +56,7 @@ def removePicked(s: State): Unit = {
 
 /** 選んだものの色をまとめて変える（選んだ後は、また同じ色を選べるよう見出しに戻す） */
 def colorPicked(s: State, e: dom.Event): Unit = {
-  val c = Dom.value(e)
+  val c = e.value
   if (c.nonEmpty) picked(s).foreach(_.color := c)
   e.target.asInstanceOf[dom.HTMLSelectElement].value = ""
 }
@@ -110,7 +109,7 @@ def save(s: State, props: Props): Unit = validate(s) match {
 <template>
   <Modal label="選択肢の編集" testid="options" :width="560" :title='"選択肢: " + props.prop.name' :onClose="_ => props.onClose(())">
     <div class="bar">
-      <label class="all"><input type="checkbox" :checked="allPicked(s)" @change="pickAll(s, Dom.checked(event))" data-testid="opt-pick-all"> すべて</label>
+      <label class="all"><input type="checkbox" :checked="allPicked(s)" @change="pickAll(s, event.checked)" data-testid="opt-pick-all"> すべて</label>
       <button :disabled="picked(s).isEmpty" data-testid="opt-remove-picked" @click="removePicked(s)">選んだものを削除</button>
       <select :disabled="picked(s).isEmpty" title="選んだものの色" data-testid="opt-color-picked" @change="colorPicked(s, event)">
         <option value="">選んだものの色…</option>
@@ -125,7 +124,7 @@ def save(s: State, props: Props): Unit = validate(s) match {
         <input v-model="ri._1.picked" type="checkbox" title="選ぶ">
         <span :class='"dot c-" + ri._1.color.v'></span>
         <input v-model="ri._1.name" class="name" maxlength="100" :disabled="ri._1.removed.v" data-testid="opt-name">
-        <select title="色" :disabled="ri._1.removed.v" @change="ri._1.color := Dom.value(event)">
+        <select title="色" :disabled="ri._1.removed.v" @change="ri._1.color := event.value">
           <option v-for="c in Db.Colors" :key="c" :value="c" :selected="c == ri._1.color.v">{{ Db.ColorLabel(c) }}</option>
         </select>
         <button type="button" class="ghost" title="上へ" @click="move(s, ri._2, -1)">↑</button>

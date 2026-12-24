@@ -1,5 +1,4 @@
 <script lang="scala">
-import sbirds.web.Dom
 import io.circe.Json
 import io.circe.syntax.*
 import skiwi.web.*
@@ -372,7 +371,7 @@ def title(p: Props): String = s"⚙ 自動化ルール — ${p.name}"
             <ul class="chips">
               <li v-for="u in s.aUsers" :key="u">👤 {{ userName(s, u) }}<button type="button" class="x" @click="s.aUsers := s.aUsers.v.filterNot(_ == u)">×</button></li>
             </ul>
-            <input v-model="s.uq" placeholder="名前・メールで検索して追加" data-testid="automation-user-search" @input="onUserSearch(s, Dom.value(event))">
+            <input v-model="s.uq" placeholder="名前・メールで検索して追加" data-testid="automation-user-search" @input="onUserSearch(s, event.value)">
             <ul v-if="s.ufound.v.nonEmpty" class="found"><li v-for="u in s.ufound" :key="u.id"><button type="button" data-testid="automation-user-add" @click="addUser(s, u)">👤 {{ u.name }}</button></li></ul>
           </div>
         </template>

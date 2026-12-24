@@ -1,6 +1,5 @@
 <script lang="scala">
 import skiwi.web.AppNames
-import org.scalajs.dom
 import skiwi.web.Dialog
 
 import scala.concurrent.Future
@@ -61,11 +60,7 @@ def save(s: State, props: Props): Unit = {
   }
 }
 
-def copy(s: State): Unit = s.current.v.foreach { c =>
-  dom.window.navigator.clipboard.writeText(c.redirectUri).toFuture.onComplete(_ => ())
-  s.copied := true
-  dom.window.setTimeout(() => s.copied := false, 1500)
-}
+def copy(s: State): Unit = s.current.v.foreach(c => skiwi.web.dialogs.Dlg.copy(c.redirectUri, s.copied))
 
 def cur(s: State): Option[IntegrationSettings] = s.current.v
 

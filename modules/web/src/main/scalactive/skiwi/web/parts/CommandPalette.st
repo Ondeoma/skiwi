@@ -5,7 +5,6 @@ import skiwi.web.model.*
 import skiwi.web.workspace.{RecentItem, WorkspaceApi, WsCommand, WsRoute}
 
 import scala.scalajs.concurrent.JSExecutionContext.Implicits.queue
-import scala.scalajs.js
 
 // ⌘K / Ctrl+K のクイック切り替え. ページ・ワークスペースへの移動と、よく使う操作をキーボードだけで行う.
 // サイドバー側の操作は window の 'skiwi:command' イベントで頼む（WorkspaceView・PageView などが受け取る）.
@@ -134,7 +133,7 @@ def move(s: State, d: Int): Unit = {
 
 def onInputKey(s: State, e: dom.Event): Unit = {
   val k = e.asInstanceOf[dom.KeyboardEvent]
-  if (!e.asInstanceOf[js.Dynamic].isComposing.asInstanceOf[Boolean]) k.key match {
+  k.key match {
     case "ArrowDown" => e.preventDefault(); move(s, 1)
     case "ArrowUp" => e.preventDefault(); move(s, -1)
     case "Enter" => e.preventDefault(); pick(s, s.selected.v)
@@ -151,7 +150,7 @@ def empty(s: State): Boolean = s.q.v.trim.nonEmpty && !s.loading.v && items(s).i
     <div class="palette" role="dialog" aria-modal="true" aria-label="クイック切り替え" data-testid="palette">
       <div class="head">
         <span class="k">🔍</span>
-        <input v-model="s.q" v-focus placeholder="ページ・ワークスペースへ移動、操作を実行…" data-testid="palette-input" @keydown="onInputKey(s, event)">
+        <input v-model="s.q" v-focus placeholder="ページ・ワークスペースへ移動、操作を実行…" data-testid="palette-input" @keydown.noime="onInputKey(s, event)">
         <kbd>Esc</kbd>
       </div>
       <div class="list">

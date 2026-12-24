@@ -10,7 +10,6 @@ import skiwi.web.parts.IconPicker
 
 import scala.concurrent.Future
 import scala.scalajs.concurrent.JSExecutionContext.Implicits.queue
-import scala.scalajs.js
 
 // ページツリー（再帰）. nodes: この階層のページ / depth: 字下げの深さ
 // 開いているメニュー・アイコン選択・ドラッグ・名前の変更・開閉は、ツリー全体（再帰した各階層）で共有する（同時に1つだけ）.
@@ -24,9 +23,8 @@ val menuFor: RV[Option[String]] = RV(None)
 val iconFor: RV[Option[String]] = RV(None)
 /** 画面座標（ツリーのスクロール領域で切れないよう fixed で出す） */
 val popAt: RV[Option[(Double, Double)]] = RV(None)
-/** ドラッグ中のページと、落とす位置（before / inside / after） */
-val dragging: RV[Option[String]] = RV(None)
-val dropAt: RV[Option[(String, String)]] = RV(None)
+/** ページのドラッグ（ページと、落とす位置. (ページ, before / inside / after)） */
+val dnd: DragDrop[String, (String, DragDrop.Edge)] = useDragDrop("application/x-skiwi-page")
 /** 範囲選択の起点 */
 val anchor: RV[Option[String]] = RV(None)
 /** 開いている（子を見せている）ページ. 最初はすべて閉じ、開いているページの親だけを開く */
@@ -121,14 +119,6 @@ def commitRename(): Unit = renaming.v.foreach { id =>
   Store.byId(id).foreach(cur => if (t != cur.title) guard(Store.rename(id, t)))
 }
 
-def onRenameKey(e: dom.Event): Unit = {
-  val k = e.asInstanceOf[dom.KeyboardEvent]
-  if (!e.asInstanceOf[js.Dynamic].isComposing.asInstanceOf[Boolean]) {
-    if (k.key == "Enter") { e.preventDefault(); commitRename() }
-    if (k.key == "Escape") { e.preventDefault(); renaming := None }
-  }
-}
-
 def openIcon(id: String): Unit = {
   menuFor := None
   iconFor := Some(id)
@@ -196,67 +186,33 @@ def isWithin(candidate: String, ancestor: String): Boolean = Store.ancestors(can
 
 def onDragStart(e: dom.Event, id: String): Unit = {
   e.stopPropagation()
-  dragging := Some(id)
   menuFor := None
-  Option(e.asInstanceOf[dom.DragEvent].dataTransfer).foreach { dt =>
-    dt.setData("application/x-skiwi-page", id)
-    dt.effectAllowed = dom.DataTransferEffectAllowedKind.move
-  }
+  dnd.start(id, e)
 }
 
-def onDragOver(e: dom.Event, target: Page): Unit = {
-  e.stopPropagation()
-  dragging.v match {
-    case Some(id) if !isWithin(target.id, id) =>
-      val r = e.currentTarget.asInstanceOf[dom.HTMLElement].getBoundingClientRect()
-      val y = (e.asInstanceOf[dom.MouseEvent].clientY - r.top) / r.height
-      // 編集できないページの中には入れない
-      val where = if (y < 0.28) "before" else if (y > 0.72) "after" else if (target.canEdit) "inside" else if (y < 0.5) "before" else "after"
-      e.preventDefault()
-      Option(e.asInstanceOf[dom.DragEvent].dataTransfer).foreach(_.dropEffect = dom.DataTransferDropEffectKind.move)
-      dropAt := Some((target.id, where))
-    case _ => dropAt := None
-  }
-}
-
-def onDragLeave(e: dom.Event, id: String): Unit =
-  if (dropAt.v.exists(_._1 == id)) {
-    val related = e.asInstanceOf[dom.MouseEvent].relatedTarget
-    val inside = related != null && e.currentTarget.asInstanceOf[dom.Node].contains(related.asInstanceOf[dom.Node])
-    if (!inside) dropAt := None
-  }
-
-def onDragEnd(): Unit = {
-  dragging := None
-  dropAt := None
-}
+/** 自分と子孫には落とせない. 編集できないページの中には入れない（前か後だけ）. */
+def onDragOver(e: dom.Event, target: Page): Unit =
+  dnd.overIf(Option.when(!dnd.item.v.exists(isWithin(target.id, _)))((target.id, DragDrop.edge(e, inside = target.canEdit))), e)
 
 def comparePositionThenId(a: Page, b: Page): Boolean = if (a.position != b.position) a.position < b.position else a.id < b.id
 
-def onDrop(e: dom.Event, target: Page): Unit = {
-  e.stopPropagation()
-  e.preventDefault()
-  val id = dragging.v
-  val at = dropAt.v
-  onDragEnd()
-  (id, at) match {
-    case (Some(id), Some((tid, where))) if tid == target.id && !isWithin(target.id, id) =>
-      val body = where match {
-        case "inside" =>
-          expanded := expanded.v + target.id
-          Json.obj("parentId" -> target.id.asJson, "placement" -> "last".asJson)
-        case "after" => Json.obj("parentId" -> target.parentId.asJson, "afterId" -> target.id.asJson)
-        case _ =>
-          val sibs = Store.pages.v.filter(p => p.parentId == target.parentId && p.workspaceId == target.workspaceId && p.id != id)
-            .sortWith(comparePositionThenId)
-          val i = sibs.indexWhere(_.id == target.id)
-          sibs.lift(i - 1) match {
-            case Some(prev) if i > 0 => Json.obj("parentId" -> target.parentId.asJson, "afterId" -> prev.id.asJson)
-            case _ => Json.obj("parentId" -> target.parentId.asJson, "placement" -> "first".asJson)
-          }
-      }
-      guard(WorkspaceApi.movePage(id, body).flatMap(_ => Store.reloadPages()))
-    case _ => ()
+def onDrop(e: dom.Event, target: Page): Unit = dnd.drop(e) { case (id, (_, where)) =>
+  if (!isWithin(target.id, id)) {
+    val body = where match {
+      case DragDrop.Edge.Inside =>
+        expanded := expanded.v + target.id
+        Json.obj("parentId" -> target.id.asJson, "placement" -> "last".asJson)
+      case DragDrop.Edge.After => Json.obj("parentId" -> target.parentId.asJson, "afterId" -> target.id.asJson)
+      case _ =>
+        val sibs = Store.pages.v.filter(p => p.parentId == target.parentId && p.workspaceId == target.workspaceId && p.id != id)
+          .sortWith(comparePositionThenId)
+        val i = sibs.indexWhere(_.id == target.id)
+        sibs.lift(i - 1) match {
+          case Some(prev) if i > 0 => Json.obj("parentId" -> target.parentId.asJson, "afterId" -> prev.id.asJson)
+          case _ => Json.obj("parentId" -> target.parentId.asJson, "placement" -> "first".asJson)
+        }
+    }
+    guard(WorkspaceApi.movePage(id, body).flatMap(_ => Store.reloadPages()))
   }
 }
 
@@ -305,9 +261,9 @@ def rowClass(p: Page): List[String] = {
   List("row") ++
     Option.when(WsRoute.currentPid.contains(id))("active") ++
     Option.when(menuFor.v.contains(id) || iconFor.v.contains(id))("pinned") ++
-    Option.when(dragging.v.contains(id))("dragging") ++
+    Option.when(dnd.isDragging(id))("dragging") ++
     Option.when(Store.selected.v.contains(id))("selected") ++
-    dropAt.v.filter(_._1 == id).map(d => s"drop-${d._2}")
+    dnd.target.v.filter(_._1 == id).map(d => s"drop-${d._2.toString.toLowerCase}")
 }
 
 def rowStyle(depth: Int): String = s"padding-left: ${depth * 14 + 4}px"
@@ -327,13 +283,13 @@ def menuStyle: String = popAt.v.fold("")((x, y) => s"left: ${x}px; top: ${y}px")
     <li v-for="n in props.nodes.v" :key="n.page.id">
       <div :class="rowClass(n.page)" :style="rowStyle(props.depth)" :draggable="draggable(n.page)" :data-id="n.page.id" data-testid="tree-row"
            @contextmenu="onContext(event, n.page)" @dragstart="onDragStart(event, n.page.id)" @dragover="onDragOver(event, n.page)"
-           @dragleave="onDragLeave(event, n.page.id)" @drop="onDrop(event, n.page)" @dragend="onDragEnd()">
+           @dragleave="dnd.leave(event)" @drop="onDrop(event, n.page)" @dragend="dnd.end()">
         <input v-if="Store.selected.v.nonEmpty" type="checkbox" class="sel" :checked="Store.selected.v.contains(n.page.id)"
                :aria-label='s"「${n.page.displayTitle}」を選択"' data-testid="tree-select" @change="onSelectChange(n.page.id)">
         <button class="twisty" :style='if (n.children.nonEmpty) "visibility: visible" else "visibility: hidden"' data-testid="tree-twisty" :aria-expanded="isOpen(n.page.id).toString" @click="toggle(n.page.id)">{{ if (isOpen(n.page.id)) "▾" else "▸" }}</button>
         <template v-if="renaming.v.contains(n.page.id)">
           <span class="icon"><PageIcon :icon="n.page.icon" :database="n.page.isDatabase" /></span>
-          <input v-model="draft" class="rename" placeholder="無題" data-testid="tree-rename" @keydown="onRenameKey(event)" @blur="commitRename()">
+          <input v-model="draft" class="rename" placeholder="無題" data-testid="tree-rename" @keydown.enter.prevent="commitRename()" @keydown.esc.prevent="renaming := None" @blur="commitRename()">
         </template>
         <a v-else :href="Nav.pageHref(props.wid, n.page.id)" draggable="false" class="title"
            @click="onTitleClick(event, n.page.id, props.wid)" @dblclick="onTitleDblClick(event, n.page)">

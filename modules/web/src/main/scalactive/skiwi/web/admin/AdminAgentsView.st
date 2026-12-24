@@ -1,7 +1,7 @@
 <script lang="scala">
 import skiwi.web.AppNames
 import skiwi.shared.*
-import skiwi.web.{Dialog, Fmt, Nav}
+import skiwi.web.{Dialog, Fmt}
 
 import java.util.UUID
 import scala.scalajs.concurrent.JSExecutionContext.Implicits.queue
@@ -92,7 +92,7 @@ def revoke(s: State, a: AgentDto, k: AgentKeyDto): Unit =
       }
     }
 
-def copy(s: State): Unit = s.created.v.foreach(c => org.scalajs.dom.window.navigator.clipboard.writeText(c._2))
+def copy(s: State): Unit = s.created.v.foreach(c => sbirds.web.Dom.copy(c._2, ""))
 
 def createdName(s: State): String = s.created.v.fold("")(_._1)
 def createdKey(s: State): String = s.created.v.fold("")(_._2)

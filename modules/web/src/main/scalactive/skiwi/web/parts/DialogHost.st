@@ -6,11 +6,8 @@ import skiwi.web.*
 // 開いたら、入力欄（文字を選択）・最初の選択肢・OK のどれかにフォーカスする（v-focus）
 
 def onKey(e: dom.KeyboardEvent): Unit = Dialog.current.v.foreach { d =>
-  // IME変換中のEnterは確定に使われるので無視する
-  if (!e.asInstanceOf[scala.scalajs.js.Dynamic].isComposing.asInstanceOf[Boolean]) {
-    if (e.key == "Escape") { e.preventDefault(); Dialog.cancel(d) }
-    else if (e.key == "Enter" && !(d.multiline && !(e.metaKey || e.ctrlKey)) && d.kind != "choose") { e.preventDefault(); Dialog.ok(d) }
-  }
+  if (e.key == "Escape") { e.preventDefault(); Dialog.cancel(d) }
+  else if (e.key == "Enter" && !(d.multiline && !(e.metaKey || e.ctrlKey)) && d.kind != "choose") { e.preventDefault(); Dialog.ok(d) }
 }
 
 def onBg(e: dom.Event): Unit = if (e.target == e.currentTarget) Dialog.current.v.foreach(Dialog.cancel)
@@ -21,7 +18,7 @@ def okClass(d: DialogReq): String = if (d.danger) "ok danger" else "ok"
 </script>
 
 <template>
-  <div v-for="d in list" class="backdrop" @mousedown="onBg(event)" @keydown="onKey(event.asInstanceOf[org.scalajs.dom.KeyboardEvent])">
+  <div v-for="d in list" class="backdrop" @mousedown="onBg(event)" @keydown.noime="onKey(event.asInstanceOf[org.scalajs.dom.KeyboardEvent])">
     <div class="dialog" role="dialog" aria-modal="true" data-testid="app-dialog">
       <p class="message">{{ d.message }}</p>
       <div v-if='d.kind == "choose"' class="choices">

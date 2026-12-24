@@ -2,7 +2,6 @@
 import org.scalajs.dom
 import skiwi.web.Palette
 
-import scala.scalajs.js
 
 // 絵文字アイコンの選択. 親要素（position: relative）の下に開く. 外側クリック・Esc で閉じる.
 // at を指定すると画面座標に固定表示（スクロール領域の外へはみ出せるように）. head: 上に出す内容（名前付きスロット）. headEl: 上に出す素の DOM（エディタから）
@@ -31,13 +30,6 @@ def applyCustom(s: State, p: Props): Unit = {
   if (g.nonEmpty) p.onSelect(Some(g))
 }
 
-def onCustomKey(s: State, p: Props, e: dom.Event): Unit = {
-  val k = e.asInstanceOf[dom.KeyboardEvent]
-  if (k.key == "Enter") {
-    e.preventDefault()
-    if (!e.asInstanceOf[js.Dynamic].isComposing.asInstanceOf[Boolean]) applyCustom(s, p)
-  }
-}
 </script>
 
 <template>
@@ -48,7 +40,7 @@ def onCustomKey(s: State, p: Props, e: dom.Event): Unit = {
       <button v-for="e in Emojis" class="emoji" :title="e" @click="props.onSelect(Some(e))">{{ e }}</button>
     </div>
     <div class="foot">
-      <input v-model="s.custom" placeholder="他の絵文字を入力" maxlength="16" @keydown="onCustomKey(s, props, event)">
+      <input v-model="s.custom" placeholder="他の絵文字を入力" maxlength="16" @keydown.enter.prevent="applyCustom(s, props)">
       <button :disabled="s.custom.v.trim.isEmpty" @click="applyCustom(s, props)">決定</button>
       <button v-if="props.allowNone" class="none" @click="props.onSelect(None)">{{ props.noneLabel }}</button>
     </div>

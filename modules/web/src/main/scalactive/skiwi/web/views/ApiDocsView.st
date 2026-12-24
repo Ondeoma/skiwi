@@ -155,9 +155,6 @@ def toggle(s: State, e: Entry): Unit =
     s.body := requestSchema(e).flatten.fold("")(b => pretty(example(docOf(s), Some(b))))
   }
 
-def setInput(s: State, name: String, ev: dom.Event): Unit =
-  s.inputs := s.inputs.v.updated(name, ev.target.asInstanceOf[dom.HTMLInputElement].value)
-
 def tryIt(s: State, e: Entry): Unit = {
   val ok =
     if (e.method == "get") Future.successful(true)
@@ -228,7 +225,7 @@ def resultOk(r: TryResult): Boolean = r.status >= 200 && r.status < 300
               <tr v-for="p in params(e)" :key="p.name">
                 <td><code>{{ p.name }}</code><span v-if="p.required" class="req">*</span><div class="muted small">{{ if (p.in == "path") "パス" else "クエリ" }}・{{ schemaType(s, p) }}</div></td>
                 <td>{{ p.description }}</td>
-                <td><input :placeholder="p.name" data-testid="api-param" @input="setInput(s, p.name, event)"></td>
+                <td><input :placeholder="p.name" data-testid="api-param" @input="s.inputs := s.inputs.v.updated(p.name, event.value)"></td>
               </tr>
             </table>
             <template v-for="b in requestSchema(e).toList">
