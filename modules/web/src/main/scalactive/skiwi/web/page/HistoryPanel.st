@@ -211,7 +211,7 @@ header { display: flex; gap: .5rem; align-items: center; padding: .7rem 1rem; bo
 .d-mark { display: inline-block; width: 1.2em; color: var(--muted); font-family: monospace; }
 .d-same { color: var(--muted); }
 .d-add { background: rgba(22,163,74,.14); }
-.d-add .d-mark { color: #16a34a; }
+.d-add .d-mark { color: var(--ok); }
 .d-del { background: rgba(220,38,38,.12); text-decoration: line-through; text-decoration-color: rgba(220,38,38,.5); }
 .d-del .d-mark { color: var(--danger); }
 .d-change { background: rgba(234,179,8,.08); }

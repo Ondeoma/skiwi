@@ -172,7 +172,7 @@ def width(q: Question, c: Count): String = s"width: ${c.count * 100 / math.max(1
 .seg button { border-radius: 0; font-size: .8rem; }
 .seg button:first-child { border-radius: 6px 0 0 6px; }
 .seg button:last-child { border-radius: 0 6px 6px 0; border-left: none; }
-.seg button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.seg button.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .body { margin-top: .6rem; border-top: 1px solid var(--line); padding-top: .5rem; }
 .q { margin-bottom: .8rem; }
 .q-head { margin-bottom: .2rem; }

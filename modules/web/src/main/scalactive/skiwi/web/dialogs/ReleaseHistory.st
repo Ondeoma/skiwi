@@ -157,9 +157,9 @@ def rowsOf(s: State): List[Row] = pickedChange(s).fold(Nil)(_.rows)
 .pages button { width: 100%; text-align: left; border: none; border-radius: 6px; padding: .3rem .4rem; font-size: .82rem; }
 .pages button.on { background: var(--hover); }
 .kind { font-size: .66rem; border-radius: 4px; padding: 0 5px; margin-right: .3rem; background: var(--hover); }
-.added .kind { color: #16a34a; }
+.added .kind { color: var(--ok); }
 .removed .kind { color: var(--danger); }
-.changed .kind { color: #d97706; }
+.changed .kind { color: var(--warn); }
 .diff { border-left: 1px solid var(--line); padding-left: .8rem; min-width: 0; }
 .blk { white-space: pre-wrap; padding: .2rem .4rem; border-radius: 4px; margin: 2px 0; font-size: .85rem; }
 .blk.add { background: rgba(22,163,74,.12); }

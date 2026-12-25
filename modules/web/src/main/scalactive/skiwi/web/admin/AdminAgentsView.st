@@ -187,7 +187,7 @@ def keyOpen(s: State, a: AgentDto): Boolean = s.keyFor.v.contains(a.id)
 .new, .keyform { display: flex; gap: .5rem; margin: 1rem 0; flex-wrap: wrap; align-items: center; }
 .new input, .keyform input { flex: 1; min-width: 220px; padding: .3rem .6rem; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: inherit; }
 select { font: inherit; background: var(--bg); color: inherit; border: 1px solid var(--line); border-radius: 6px; padding: .2rem .4rem; }
-.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 .created { border: 1px solid #16a34a; border-radius: 8px; padding: .8rem 1rem; margin: 1rem 0; background: rgba(22,163,74,.06); }
 .created code { display: inline-block; padding: .2rem .5rem; background: var(--side); border-radius: 4px; word-break: break-all; margin-right: .5rem; }
 .created .note { margin: .6rem 0 0; font-size: .85rem; }

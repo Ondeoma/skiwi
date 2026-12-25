@@ -908,7 +908,7 @@ tr.sub td { background: color-mix(in srgb, var(--side) 60%, transparent); }
 .views button.on { color: var(--fg); background: var(--hover); }
 .spacer { flex: 1; }
 .search { font: inherit; font-size: .8rem; padding: 2px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: inherit; width: 9rem; }
-.n { margin-left: 3px; font-size: .7rem; background: var(--accent); color: #fff; border-radius: 8px; padding: 0 5px; }
+.n { margin-left: 3px; font-size: .7rem; background: var(--accent); color: var(--on-accent); border-radius: 8px; padding: 0 5px; }
 .filters { border: 1px solid var(--line); border-radius: 8px; padding: .5rem .6rem; margin-bottom: .6rem; font-size: .82rem; display: flex; flex-direction: column; gap: .35rem; }
 .frow { display: flex; align-items: center; gap: .35rem; flex-wrap: wrap; }
 .frow select, .frow input { font: inherit; font-size: .8rem; padding: 1px 5px; border: 1px solid var(--line); border-radius: 5px; background: var(--bg); color: inherit; }

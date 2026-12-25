@@ -3,8 +3,8 @@
 
 /* --- エディタ --- */
 .skiwi-editor .status { font-size: .8rem; color: var(--muted); margin-bottom: .5rem; }
-.skiwi-editor .status.connected { color: #16a34a; }
-.skiwi-editor .status.disconnected { color: #d97706; }
+.skiwi-editor .status.connected { color: var(--ok); }
+.skiwi-editor .status.disconnected { color: var(--warn); }
 .skiwi-editor .editor-area { position: relative; }
 .skiwi-editor .editor-area.readonly .details summary { cursor: pointer; }
 .block-handle-wrap { z-index: 5; }
@@ -126,7 +126,7 @@
 .drawio-overlay .head { display: flex; align-items: center; gap: .8rem; padding: .35rem .8rem; border-bottom: 1px solid var(--line); font-size: .85rem; }
 .drawio-overlay .head button { margin-left: auto; }
 .drawio-overlay .st { color: var(--muted); }
-.drawio-overlay .warn { color: #b45309; }
+.drawio-overlay .warn { color: var(--warn); }
 .drawio-overlay iframe { flex: 1; border: none; width: 100%; }
 
 /* ブロックの一覧（parts/BlockPicker.st）・絵文字アイコンの選択（parts/IconPicker.st）の見た目は、Scalactive の部品の中にある */

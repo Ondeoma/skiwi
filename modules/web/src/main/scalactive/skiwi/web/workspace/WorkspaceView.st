@@ -527,7 +527,7 @@ def favItemClass(p: Page): String = if (WsRoute.isActive(pageHref(p))) "fav-item
 .search-row input { flex: 1; min-width: 0; }
 .filter-btn { border: 1px solid var(--line); border-radius: 6px; padding: 0 7px; color: var(--muted); position: relative; }
 .filter-btn.on { color: var(--accent); border-color: var(--accent); }
-.fcount { position: absolute; top: -5px; right: -5px; min-width: 14px; height: 14px; border-radius: 7px; background: var(--accent); color: #fff; font-size: 9px; line-height: 14px; text-align: center; }
+.fcount { position: absolute; top: -5px; right: -5px; min-width: 14px; height: 14px; border-radius: 7px; background: var(--accent); color: var(--on-accent); font-size: 9px; line-height: 14px; text-align: center; }
 .filters { display: flex; flex-direction: column; gap: .3rem; margin-top: .4rem; padding: .4rem .5rem; border: 1px solid var(--line); border-radius: 8px; font-size: .8rem; }
 .filters label { display: flex; align-items: center; gap: .3rem; }
 .filters input:not([type=checkbox]), .filters select { flex: 1; min-width: 0; font: inherit; padding: 2px 6px; border: 1px solid var(--line); border-radius: 5px; background: var(--bg); color: inherit; }

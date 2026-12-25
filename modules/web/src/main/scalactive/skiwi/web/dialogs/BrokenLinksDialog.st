@@ -170,7 +170,7 @@ def owner(h: PageHealth): String = h.page.ownerName.fold("所有者なし")(n =>
 .list ul { list-style: none; margin: .2rem 0 0 1.2rem; padding: 0; font-size: .85rem; }
 .reason { font-size: .72rem; border-radius: 4px; padding: 0 6px; margin-right: .3rem; background: var(--hover); }
 li.missing .reason { color: var(--danger); }
-li.deleted .reason { color: #d97706; }
+li.deleted .reason { color: var(--warn); }
 .rows { list-style: none; padding: 0; margin: 0; }
 .rows li { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem .6rem; padding: .4rem 0; border-bottom: 1px solid var(--line); font-size: .85rem; }
 .rows .src { font-size: .9rem; }

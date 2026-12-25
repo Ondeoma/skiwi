@@ -281,7 +281,7 @@ code { font-size: .85rem; }
 textarea { width: 100%; box-sizing: border-box; font-family: ui-monospace, monospace; font-size: .8rem; padding: .5rem; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: inherit; margin-top: .4rem; }
 .try { margin-top: .6rem; }
 .result { margin-top: .6rem; }
-.result b { color: var(--danger); } .result b.ok { color: #16a34a; }
+.result b { color: var(--danger); } .result b.ok { color: var(--ok); }
 .result pre { max-height: 24rem; overflow: auto; margin-top: .3rem; }
 .small { font-size: .72rem; }
 </style>

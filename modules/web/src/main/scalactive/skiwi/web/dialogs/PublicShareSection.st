@@ -289,7 +289,7 @@ button.link { border: none; background: none; color: var(--accent); padding: 0 .
 .col textarea { font: inherit; font-size: .85rem; color: var(--fg); padding: .3rem .5rem; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); resize: vertical; }
 .pinned { display: flex; align-items: center; justify-content: space-between; gap: .6rem; padding: .5rem .7rem; margin: .3rem 0; border: 1px solid var(--line); border-radius: 8px; background: var(--side); font-size: .85rem; }
 .pinned .primary { flex: none; }
-.warn { color: #b45309; }
+.warn { color: var(--warn); }
 .primary:disabled { opacity: .6; }
 .muted { font-size: .85em; }
 .small { font-size: .78rem; }

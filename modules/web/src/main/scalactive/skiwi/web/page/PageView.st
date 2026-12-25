@@ -640,7 +640,7 @@ def crumbIcon(c: Page): String = c.icon.getOrElse(if (c.isDatabase) "📊" else 
 .toolbar.compact button:not(.primary) { padding: 2px 6px; font-size: .9rem; }
 .toolbar button:hover { color: var(--fg); }
 .toolbar button.on { color: var(--accent); }
-.toolbar button.primary { color: #fff; background: var(--accent); border-color: var(--accent); padding: 2px 12px; }
+.toolbar button.primary { color: var(--on-accent); background: var(--accent); border-color: var(--accent); padding: 2px 12px; }
 .toolbar button.primary:hover { filter: brightness(1.1); }
 .toolbar > .mode-label { flex: 1 0 auto; font-size: .78rem; }
 .mode-badge { display: inline-block; padding: 2px 10px; border-radius: 999px; border: 1px solid var(--line); white-space: nowrap; }
@@ -658,7 +658,7 @@ def crumbIcon(c: Page): String = c.icon.getOrElse(if (c.isDatabase) "📊" else 
 .page-icon.empty:hover { opacity: 1; }
 .title { width: 100%; border: none; outline: none; background: transparent; font-size: 2.2rem; font-weight: 700; display: block; }
 .menu-wrap { position: relative; }
-.badge { display: inline-block; min-width: 15px; height: 15px; margin-left: 2px; border-radius: 8px; background: var(--accent); color: #fff; font-size: 10px; line-height: 15px; text-align: center; vertical-align: 2px; }
+.badge { display: inline-block; min-width: 15px; height: 15px; margin-left: 2px; border-radius: 8px; background: var(--accent); color: var(--on-accent); font-size: 10px; line-height: 15px; text-align: center; vertical-align: 2px; }
 .pop { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 4px; box-shadow: 0 8px 24px rgba(0,0,0,.18); display: flex; flex-direction: column; width: max-content; max-width: calc(100vw - 24px); }
 .toolbar .pop button { display: grid; grid-template-columns: 1.6em auto; grid-template-rows: auto auto; column-gap: .3rem; text-align: left; color: var(--fg); padding: .4rem .7rem .4rem .5rem; border-radius: 6px; white-space: nowrap; }
 .toolbar .pop .pi { grid-row: 1 / 3; align-self: center; font-size: 1.05rem; }
@@ -684,8 +684,8 @@ def crumbIcon(c: Page): String = c.icon.getOrElse(if (c.isDatabase) "📊" else 
 .meta-chip { font-size: .78rem; border: 1px solid var(--line); border-radius: 6px; padding: 1px 8px; background: none; color: var(--muted); }
 .meta-chip:disabled { cursor: default; opacity: 1; }
 .meta-chip.st.draft { color: var(--muted); }
-.meta-chip.st.review { color: #b45309; border-color: rgba(217,119,6,.5); }
-.meta-chip.st.published { color: #16a34a; border-color: rgba(22,163,74,.5); }
+.meta-chip.st.review { color: var(--warn); border-color: rgba(217,119,6,.5); }
+.meta-chip.st.published { color: var(--ok); border-color: rgba(22,163,74,.5); }
 .meta-chip.st.deprecated { color: var(--danger); border-color: rgba(220,38,38,.4); text-decoration: line-through; }
 .labels { display: flex; flex-wrap: wrap; gap: .35rem; margin-top: .5rem; }
 .label { display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: 999px; font-size: .78rem; overflow: hidden; }

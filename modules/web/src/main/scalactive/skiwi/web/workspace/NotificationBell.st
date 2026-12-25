@@ -113,7 +113,7 @@ def roleLabel(n: Notif): String = NoticeText.roleLabel(n.role)
 .bell { border: none; position: relative; border-radius: 6px; padding: 2px 7px; color: var(--muted); font-size: .9rem; display: inline-flex; align-items: center; gap: 3px; }
 .bell:hover { background: var(--hover); color: var(--fg); }
 .bell .lbl { font-size: .72rem; margin-left: 3px; }
-.count { position: absolute; top: -4px; right: -6px; min-width: 16px; height: 16px; padding: 0 3px; border-radius: 8px; background: var(--danger); color: #fff; font-size: 10px; line-height: 16px; text-align: center; }
+.count { position: absolute; top: -4px; right: -6px; min-width: 16px; height: 16px; padding: 0 3px; border-radius: 8px; background: var(--danger); color: var(--on-accent); font-size: 10px; line-height: 16px; text-align: center; }
 .panel { position: absolute; left: 0; top: calc(100% + 6px); z-index: 70; width: min(340px, calc(100vw - 24px)); max-height: 70vh; overflow: auto; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 12px 32px rgba(0,0,0,.25); }
 header { display: flex; justify-content: space-between; align-items: center; padding: .5rem .7rem; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--bg); }
 .link { border: none; color: var(--accent); font-size: .78rem; }

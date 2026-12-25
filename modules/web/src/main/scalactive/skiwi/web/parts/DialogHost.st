@@ -45,7 +45,7 @@ def okClass(d: DialogReq): String = if (d.danger) "ok danger" else "ok"
 input, textarea { width: 100%; padding: .4rem .6rem; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); margin-bottom: .8rem; font-family: inherit; }
 textarea { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .9em; }
 .buttons { display: flex; justify-content: flex-end; gap: .5rem; }
-.ok { background: var(--accent); border-color: var(--accent); color: #fff; }
+.ok { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .ok:hover { background: var(--accent); filter: brightness(1.1); }
 .ok.danger { background: var(--danger); border-color: var(--danger); }
 .choices { display: flex; flex-direction: column; gap: 4px; max-height: 50vh; overflow: auto; margin: .4rem 0; }

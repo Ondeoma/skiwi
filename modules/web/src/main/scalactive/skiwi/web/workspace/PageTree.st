@@ -338,7 +338,7 @@ def menuStyle: String = popAt.v.fold("")((x, y) => s"left: ${x}px; top: ${y}px")
 .title { flex: 1; color: inherit; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .icon { margin-right: .35em; }
 .st { margin-left: .35em; font-size: .65em; padding: 0 4px; border-radius: 3px; background: var(--hover); color: var(--muted); vertical-align: 1px; }
-.st.review { color: #b45309; }
+.st.review { color: var(--warn); }
 .st.deprecated { text-decoration: line-through; }
 .pub { margin-left: .3em; font-size: .75em; opacity: .7; }
 .rename { flex: 1; min-width: 0; padding: 1px 4px; border: 1px solid var(--accent); border-radius: 4px; background: var(--bg); margin-right: 4px; }

@@ -5,7 +5,7 @@
   --c-green: #edf3ec; --c-green-line: #a8cfa4; --c-blue: #e7f3f8; --c-blue-line: #9ec9e0;
   --c-purple: #f6f3f9; --c-purple-line: #c9b7e0; --c-pink: #faf1f5; --c-pink-line: #e5b6cb;
   --c-red: #fdebec; --c-red-line: #f0a9ab;
-  --bg: #fff; --fg: #1f2328; --muted: #4b5563; --line: #e5e7eb; --side: #f7f7f5; --accent: #2563eb; --hover: #ececea; --danger: #dc2626;
+  --bg: #fff; --fg: #1f2328; --muted: #4b5563; --line: #e5e7eb; --side: #f7f7f5; --accent: #2563eb; --on-accent: #fff; --hover: #ececea; --danger: #dc2626; --ok: #15803d; --warn: #a84d08;
   font-family: "M PLUS Rounded 1c", system-ui, -apple-system, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Yu Gothic", sans-serif;
 }
 :root.dark {
@@ -15,7 +15,7 @@
   --c-purple: #35284a; --c-purple-line: #614680; --c-pink: #43283a; --c-pink-line: #7a4560;
   --c-red: #4a2a27; --c-red-line: #844640;
 }
-:root.dark { --bg: #121212; --fg: #e6e6e6; --muted: #bbc0c9; --line: #2d2d2d; --side: #181818; --accent: #60a5fa; --hover: #242424; --danger: #ef4444; }
+:root.dark { --bg: #121212; --fg: #e6e6e6; --muted: #bbc0c9; --line: #2d2d2d; --side: #181818; --accent: #60a5fa; --on-accent: #0b1220; --hover: #242424; --danger: #ef4444; --ok: #4ade80; --warn: #fbbf24; }
 :root { color-scheme: light; }
 :root.dark { color-scheme: dark; }
 * { box-sizing: border-box; }
@@ -43,7 +43,7 @@ a { color: var(--accent); }
 .note { font-size: .78rem; color: var(--muted); }
 .error, .err { color: var(--danger); }
 /* button:hover の背景より優先させるため :hover も並べる */
-.primary, .primary:hover { background: var(--accent); color: #fff; border-color: var(--accent); }
+.primary, .primary:hover { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 
 /* データベースの選択肢の色（DatabaseView・DbCell の .tag に付ける） */
 .c-gray { background: rgba(120,120,120,.18); }
@@ -255,7 +255,7 @@ body.dragging-files .ProseMirror[contenteditable="true"] { outline: 2px dashed v
 .ProseMirror a.linked-chip:hover { border-color: var(--accent); }
 .ProseMirror a.linked-chip.icon { padding: 0 .25em; color: var(--muted); }
 .ProseMirror a.linked-chip .linked-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ProseMirror a.skea-chip .skea-status { flex: none; padding: 0 .45em; border-radius: 999px; background: var(--muted); color: #fff; font-size: .9em; font-weight: 600; }
+.ProseMirror a.skea-chip .skea-status { flex: none; padding: 0 .45em; border-radius: 999px; background: var(--muted); color: var(--on-accent); font-size: .9em; font-weight: 600; }
 /* skawau: 閲覧中は、名前の分かった URL の文字を隠して名前だけ出す（編集中は URL の後ろに添える） */
 .ProseMirror[contenteditable="false"] .skawau-link.named { display: none; }
 .ProseMirror[contenteditable="false"] a.skawau-chip { margin-left: 0; font-size: .92em; }
@@ -278,7 +278,7 @@ body.dragging-files .ProseMirror[contenteditable="true"] { outline: 2px dashed v
 
 /* ToDo の期限 */
 .ProseMirror .due-date { position: relative; display: inline-block; font-size: .85em; padding: 0 .4em; border-radius: 4px; background: var(--hover); color: var(--muted); white-space: nowrap; cursor: pointer; vertical-align: 1px; }
-.ProseMirror .due-date.soon { color: #b45309; background: rgba(217,119,6,.14); }
+.ProseMirror .due-date.soon { color: var(--warn); background: rgba(217,119,6,.14); }
 .ProseMirror .due-date.overdue { color: var(--danger); background: rgba(220,38,38,.12); font-weight: 600; }
 .ProseMirror .due-date.done { text-decoration: line-through; }
 .ProseMirror .due-input { position: absolute; left: 0; bottom: 0; width: 1px; height: 1px; opacity: 0; pointer-events: none; }

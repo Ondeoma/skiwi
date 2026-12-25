@@ -86,6 +86,6 @@ def href(t: TaskItem): String = Nav.pageHref(t.workspaceId, t.pageId)
 .m { font-size: .72rem; color: var(--muted); }
 .due { margin-right: .3rem; }
 .due.overdue { color: var(--danger); font-weight: 600; }
-.due.today { color: #d97706; font-weight: 600; }
+.due.today { color: var(--warn); font-weight: 600; }
 .muted { font-size: .8rem; padding: 0 .4rem; }
 </style>

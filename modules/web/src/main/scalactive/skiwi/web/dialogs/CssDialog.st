@@ -129,7 +129,7 @@ def intro(p: Props): String =
 .layer { margin: .3rem 0; }
 .layer-title { font-size: .75rem; color: var(--muted); }
 .layer pre { margin: .1rem 0; padding: .3rem .5rem; background: var(--hover); border-radius: 6px; font-size: .75rem; max-height: 120px; overflow: auto; white-space: pre-wrap; }
-.warn { margin: .3rem 0; padding: 0 0 0 1rem; font-size: .78rem; color: #b45309; }
+.warn { margin: .3rem 0; padding: 0 0 0 1rem; font-size: .78rem; color: var(--warn); }
 .row { display: flex; align-items: center; gap: .4rem; margin: .5rem 0; font-size: .88rem; }
 .actions { display: flex; align-items: center; justify-content: flex-end; gap: .5rem; margin-top: .6rem; }
 .actions .small { margin-right: auto; font-size: .75rem; }
