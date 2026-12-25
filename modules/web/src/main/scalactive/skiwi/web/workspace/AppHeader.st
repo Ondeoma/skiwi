@@ -2,7 +2,7 @@
 import skiwi.web.AppNames
 import skiwi.web.Nav
 import skiwi.web.{Api, Store, Theme}
-import skiwi.web.parts.{AccountSwitcher, AppSwitcher, Avatar}
+import skiwi.web.parts.{AccountSwitcher, AppSwitcher, Avatar, Modal, TimeSettings}
 
 import scala.scalajs.concurrent.JSExecutionContext.Implicits.queue
 
@@ -10,7 +10,7 @@ import scala.scalajs.concurrent.JSExecutionContext.Implicits.queue
 // メニューは外側のクリック（.menu-bg）・Esc で閉じる.
 case class Props(sideOpen: Reactive[Boolean], shortcut: String, onOpenSide: Unit => Unit)
 
-case class State(menuOpen: RV[Boolean] = RV(false), avatarOpen: RV[Boolean] = RV(false))
+case class State(menuOpen: RV[Boolean] = RV(false), avatarOpen: RV[Boolean] = RV(false), timeOpen: RV[Boolean] = RV(false))
 
 def initState() = State()
 
@@ -58,6 +58,7 @@ def onThemeClick(e: org.scalajs.dom.Event): Unit = {
         </div>
         <button role="menuitem" data-testid="avatar-open" @click="s.avatarOpen := true">🖼 アイコンを変更</button>
         <button role="menuitem" data-testid="theme-toggle" :data-mode="Theme.mode.v" @click="onThemeClick(event)">{{ themeLabel }}</button>
+        <button role="menuitem" data-testid="time-open" @click="s.timeOpen := true">🕒 日時の表示</button>
         <a role="menuitem" href="/help" data-testid="open-help" @click='Nav.link(event, "/help")'>📖 使い方</a>
         <template v-if="Integrations.any">
           <hr>
@@ -76,6 +77,7 @@ def onThemeClick(e: org.scalajs.dom.Event): Unit = {
       </div>
     </div>
     <Teleport to="body"><AvatarDialog v-if="s.avatarOpen.v" :on-close="(_: Unit) => s.avatarOpen := false" /></Teleport>
+    <Teleport to="body"><Modal v-if="s.timeOpen.v" label="日時の表示" title="日時の表示" :width="440" :on-close="(_: Unit) => s.timeOpen := false"><TimeSettings /></Modal></Teleport>
   </header>
 </template>
 

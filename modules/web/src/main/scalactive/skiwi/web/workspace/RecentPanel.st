@@ -40,7 +40,7 @@ def segClass(k: String): String = if (kind.v == k) "on" else ""
        :class='Map("item" -> true, "router-link-active" -> WsRoute.isActive(Nav.pageHref(r.page.workspaceId, r.page.id)))'
        @click="Nav.link(event, Nav.pageHref(r.page.workspaceId, r.page.id))">
       <div class="t"><PageIcon :icon="r.page.icon" :database="r.page.isDatabase" /> {{ r.page.displayTitle }}</div>
-      <div class="m">{{ Ui.date(r.at) }}<template v-if="r.page.workspaceId != props.wid"> ・ 🗂 {{ r.workspaceName }}</template></div>
+      <div class="m"><span :title="Ui.date(r.at)">{{ Ui.at(r.at) }}</span><template v-if="r.page.workspaceId != props.wid"> ・ 🗂 {{ r.workspaceName }}</template></div>
     </a>
   </div>
 </template>

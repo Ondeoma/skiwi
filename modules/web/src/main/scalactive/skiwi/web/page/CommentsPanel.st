@@ -221,7 +221,7 @@ def emptyText(s: State) =
           <div class="meta">
             <Avatar :name='c.authorName.getOrElse("")' :url="c.authorAvatarUrl" :size="20" />
             <b>{{ c.authorName.getOrElse("（不明）") }}</b>
-            <span class="muted">{{ Ui.date(c.createdAt) }}{{ if (c.updatedAt != c.createdAt && !c.deleted) "（編集済み）" else "" }}</span>
+            <span class="muted"><span :title="Ui.date(c.createdAt)">{{ Ui.at(c.createdAt) }}</span>{{ if (c.updatedAt != c.createdAt && !c.deleted) "（編集済み）" else "" }}</span>
             <span class="acts">
               <button v-if="c.canEdit && !s.editing.v.contains(c.id)" class="link" @click="startEdit(s, c)">編集</button>
               <button v-if="c.canDelete" class="link danger" @click="remove(s, props, c, t)">削除</button>
@@ -234,7 +234,7 @@ def emptyText(s: State) =
           </template>
           <CommentBody v-else :body="c.body" />
         </div>
-        <div v-if="t.root.resolvedAt.isDefined" class="resolved muted">✓ {{ t.root.resolvedBy.getOrElse("") }} が解決（{{ t.root.resolvedAt.map(Ui.date).getOrElse("") }}）</div>
+        <div v-if="t.root.resolvedAt.isDefined" class="resolved muted">✓ {{ t.root.resolvedBy.getOrElse("") }} が解決（{{ t.root.resolvedAt.map(Ui.at).getOrElse("") }}）</div>
         <div class="thread-foot">
           <MentionInput v-if="t.root.resolvedAt.isEmpty" :model="replyRv(s, t.root.id)" placeholder="返信…" :onSubmit="_ => reply(s, props, t)" />
           <div class="row">

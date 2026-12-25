@@ -101,7 +101,7 @@ def rowsOf(s: State): List[Row] = pickedChange(s).fold(Nil)(_.rows)
       <li v-if="s.releases.v.exists(_.isEmpty)" class="muted">まだ公開の履歴はありません。</li>
       <li v-for="r in s.releases.v.getOrElse(Nil)" :key="r.id" data-testid="release-item">
         <div class="r-head">
-          <span>{{ Ui.date(r.publishedAt) }}<span v-if="r.publishedBy.isDefined" class="muted">（{{ r.publishedBy.getOrElse("") }}）</span></span>
+          <span><span :title="Ui.date(r.publishedAt)">{{ Ui.at(r.publishedAt) }}</span><span v-if="r.publishedBy.isDefined" class="muted">（{{ r.publishedBy.getOrElse("") }}）</span></span>
           <span class="acts">
             <button class="link" data-testid="release-compare" @click="compare(s, props, r)">前回との差分</button>
             <button class="link" @click="editNote(s, props, r)">メモを編集</button>

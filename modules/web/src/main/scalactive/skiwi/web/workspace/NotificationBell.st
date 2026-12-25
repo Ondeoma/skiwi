@@ -100,7 +100,7 @@ def roleLabel(n: Notif): String = NoticeText.roleLabel(n.role)
               <button class="deny" data-testid="notif-deny" @click='decide(s, n, "deny")'>却下</button>
             </template>
           </div>
-          <div class="m">{{ Ui.date(n.createdAt) }}<template v-if="n.pageId.isDefined && n.workspaceName.isDefined"> ・ {{ n.workspaceName.getOrElse("") }}</template></div>
+          <div class="m"><span :title="Ui.date(n.createdAt)">{{ Ui.at(n.createdAt) }}</span><template v-if="n.pageId.isDefined && n.workspaceName.isDefined"> ・ {{ n.workspaceName.getOrElse("") }}</template></div>
         </li>
       </ul>
       <footer><PushToggle /></footer>

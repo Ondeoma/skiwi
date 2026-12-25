@@ -341,7 +341,7 @@ def themeLabel: String = s"表示の明暗: ${Theme.labels(Theme.mode.v)}"
             <div v-if="cur(s).icon.isDefined" class="page-icon">{{ cur(s).iconOr }}</div>
             <h1 class="title" data-testid="guest-title">{{ cur(s).displayTitle }}</h1>
             <p class="meta">
-              最終更新 {{ Ui.date(cur(s).updatedAt) }}
+              最終更新 <span :title="Ui.date(cur(s).updatedAt)">{{ Ui.at(cur(s).updatedAt) }}</span>
               <button v-if="s.hasReleases.v" class="rel-btn" data-testid="guest-releases-toggle" @click="openReleases(s, props)">🕘 更新履歴</button>
               <a class="rel-btn" :href='"/print/s/" + props.token' target="_blank" rel="noopener" data-testid="guest-pdf">🖨 PDF</a>
             </p>

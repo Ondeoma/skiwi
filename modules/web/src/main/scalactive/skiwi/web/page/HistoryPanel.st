@@ -155,7 +155,7 @@ def mark(kind: String): String = kind match {
     <div class="body">
       <ul class="list">
         <li v-for="v in s.versions" :key="v.id" :class="itemCls(s, v)" @click="select(s, props, v)">
-          <div class="when">{{ Ui.date(v.createdAt) }}</div>
+          <div class="when" :title="Ui.date(v.createdAt)">{{ Ui.at(v.createdAt) }}</div>
           <div v-if="v.label.exists(_.nonEmpty)" class="label">{{ v.label.getOrElse("") }}</div>
           <div class="who">{{ if (v.authors.nonEmpty) v.authors.mkString("、") else v.createdBy.getOrElse("") }}</div>
         </li>

@@ -85,7 +85,7 @@ def onKey(p: Props, e: org.scalajs.dom.Event): Unit = if (e.asInstanceOf[org.sca
           <table v-else>
             <tr v-for="t in s.pages.v" :key="t.id" data-testid="trash-item">
               <td class="name">{{ t.icon.getOrElse("📄") }} {{ Titles.display(t.title) }}<span v-if="t.count > 1" class="muted">（子ページ {{ t.count - 1 }} 件）</span></td>
-              <td class="muted small">{{ Ui.date(t.deletedAt) }} {{ t.deletedBy.getOrElse("") }} が削除<br>{{ day(t.purgeAt) }} に完全に削除</td>
+              <td class="muted small"><span :title="Ui.date(t.deletedAt)">{{ Ui.at(t.deletedAt) }}</span> {{ t.deletedBy.getOrElse("") }} が削除<br>{{ day(t.purgeAt) }} に完全に削除</td>
               <td class="acts">
                 <button :disabled="s.busy.v" data-testid="trash-restore" @click="restorePage(s, props, t)">↩ 戻す</button>
                 <button :disabled="s.busy.v" class="danger" @click="purgePage(s, props, t)">完全に削除</button>
@@ -98,7 +98,7 @@ def onKey(p: Props, e: org.scalajs.dom.Event): Unit = if (e.asInstanceOf[org.sca
           <table v-else>
             <tr v-for="w in s.workspaces.v" :key="w.id" data-testid="trash-ws-item">
               <td class="name">🗂 {{ w.name }}</td>
-              <td class="muted small">{{ Ui.date(w.deletedAt) }} {{ w.deletedBy.getOrElse("") }} が削除<br>{{ day(w.purgeAt) }} に完全に削除</td>
+              <td class="muted small"><span :title="Ui.date(w.deletedAt)">{{ Ui.at(w.deletedAt) }}</span> {{ w.deletedBy.getOrElse("") }} が削除<br>{{ day(w.purgeAt) }} に完全に削除</td>
               <td class="acts">
                 <button :disabled="s.busy.v" data-testid="trash-ws-restore" @click="restoreWs(s, props, w)">↩ 戻す</button>
                 <button :disabled="s.busy.v" class="danger" @click="purgeWs(s, props, w)">完全に削除</button>

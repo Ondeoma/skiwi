@@ -181,7 +181,7 @@ def pubInherited(s: State): Option[InheritedShare] = s.pub.v.flatMap(_.inherited
           <div v-for="r in s.requests" :key="r.id" class="req" data-testid="access-request-item">
             <div class="req-head">
               <span>👤 {{ r.name }} <span class="muted">{{ r.email.getOrElse("") }}</span></span>
-              <span class="muted">{{ roleLabel(r.role) }}を申請・{{ Ui.date(r.createdAt) }}</span>
+              <span class="muted">{{ roleLabel(r.role) }}を申請・<span :title="Ui.date(r.createdAt)">{{ Ui.at(r.createdAt) }}</span></span>
             </div>
             <p v-if="r.message.exists(_.nonEmpty)" class="req-msg">{{ r.message.getOrElse("") }}</p>
             <div class="req-actions">

@@ -25,13 +25,10 @@ object Ui {
     })
 
   /** 日時の表示（2026/11/13 10:48） */
-  def date(iso: String): String =
-    new js.Date(iso).asInstanceOf[js.Dynamic]
-      .toLocaleString(
-        "ja-JP",
-        js.Dynamic.literal(year = "numeric", month = "2-digit", day = "2-digit", hour = "2-digit", minute = "2-digit")
-      )
-      .asInstanceOf[String]
+  def date(iso: String): String = sbirds.web.IsoDates.dateTime(iso)
+
+  // いつ書かれたか（1 時間以内は「3分前」、それより前は個人設定の形式の日時）
+  export sbirds.web.IsoDates.at
 
   /** 文字をファイルとして保存させる */
   def downloadText(filename: String, text: String, mime: String = "text/plain;charset=utf-8"): Unit =
