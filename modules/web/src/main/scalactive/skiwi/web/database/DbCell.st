@@ -222,7 +222,7 @@ def dateValue(props: Props): String = props.value match {
 .rq { font: inherit; font-size: .8rem; padding: 2px 6px; border: 1px solid var(--line); border-radius: 5px; background: var(--bg); color: inherit; margin-bottom: .2rem; }
 .person { display: inline-flex; align-items: center; gap: 2px; font-size: .8rem; background: var(--hover); border-radius: 10px; padding: 0 6px; white-space: nowrap; }
 .x { border: none; padding: 0 2px; color: var(--muted); font-size: .8rem; }
-.add { border: 1px dashed var(--line); border-radius: 4px; padding: 0 5px; font-size: .75rem; color: var(--muted); opacity: .6; }
+.add { border: 1px dashed var(--line); border-radius: 4px; padding: 0 5px; font-size: .75rem; color: var(--muted); opacity: .85; }
 .cell:hover .add { opacity: 1; }
 .pop { position: absolute; z-index: 30; top: 100%; left: 0; min-width: 10rem; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: .4rem .5rem; box-shadow: 0 8px 24px rgba(0,0,0,.18); display: flex; flex-direction: column; gap: .2rem; }
 .pop label { display: flex; align-items: center; gap: .3rem; cursor: pointer; }

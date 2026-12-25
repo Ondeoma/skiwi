@@ -5,7 +5,7 @@
   --c-green: #edf3ec; --c-green-line: #a8cfa4; --c-blue: #e7f3f8; --c-blue-line: #9ec9e0;
   --c-purple: #f6f3f9; --c-purple-line: #c9b7e0; --c-pink: #faf1f5; --c-pink-line: #e5b6cb;
   --c-red: #fdebec; --c-red-line: #f0a9ab;
-  --bg: #fff; --fg: #1f2328; --muted: #6b7280; --line: #e5e7eb; --side: #f7f7f5; --accent: #2563eb; --hover: #ececea; --danger: #dc2626;
+  --bg: #fff; --fg: #1f2328; --muted: #4b5563; --line: #e5e7eb; --side: #f7f7f5; --accent: #2563eb; --hover: #ececea; --danger: #dc2626;
   font-family: "M PLUS Rounded 1c", system-ui, -apple-system, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Yu Gothic", sans-serif;
 }
 :root.dark {
@@ -15,7 +15,7 @@
   --c-purple: #35284a; --c-purple-line: #614680; --c-pink: #43283a; --c-pink-line: #7a4560;
   --c-red: #4a2a27; --c-red-line: #844640;
 }
-:root.dark { --bg: #191919; --fg: #e6e6e6; --muted: #9ca3af; --line: #2f2f2f; --side: #202020; --accent: #60a5fa; --hover: #2a2a2a; --danger: #ef4444; }
+:root.dark { --bg: #121212; --fg: #e6e6e6; --muted: #bbc0c9; --line: #2d2d2d; --side: #181818; --accent: #60a5fa; --hover: #242424; --danger: #ef4444; }
 :root { color-scheme: light; }
 :root.dark { color-scheme: dark; }
 * { box-sizing: border-box; }
@@ -32,6 +32,8 @@ html:has(.admin-page) { scrollbar-gutter: stable; }
 button { font: inherit; cursor: pointer; border: 1px solid var(--line); background: transparent; color: inherit; border-radius: 6px; padding: 2px 8px; }
 button:hover { background: var(--hover); }
 input { font: inherit; color: inherit; }
+/* 入力欄の案内の字（既定の色は暗い地で読みにくい） */
+::placeholder { color: var(--muted); opacity: .85; }
 select, textarea { font-family: inherit; }
 a { color: var(--accent); }
 
@@ -158,7 +160,7 @@ body.dragging-files .ProseMirror[contenteditable="true"] { outline: 2px dashed v
 .ProseMirror .panel-icon-btn { border: none; padding: 0 .15em; font-size: 1.15em; line-height: 1.5; border-radius: 4px; background: transparent; }
 .ProseMirror .panel-icon-btn.ro { cursor: default; }
 .ProseMirror .panel-icon-btn.ro:hover { background: transparent; }
-.ProseMirror .panel-icon-btn.empty { color: var(--muted); font-size: .9em; opacity: .5; }
+.ProseMirror .panel-icon-btn.empty { color: var(--muted); font-size: .9em; opacity: .85; }
 .ProseMirror .panel-body { flex: 1; min-width: 0; }
 .ProseMirror .panel-body > :first-child { margin-top: 0; }
 .ProseMirror .panel-body > :last-child { margin-bottom: 0; }
@@ -289,7 +291,7 @@ body.dragging-files .ProseMirror[contenteditable="true"] { outline: 2px dashed v
 .ProseMirror .column > :last-child { margin-bottom: 0; }
 .ProseMirror .columns-wrap.editing .column { outline: 1px dashed var(--line); outline-offset: 4px; border-radius: 2px; }
 .ProseMirror .columns-wrap.editing .column:focus-within { outline-color: var(--accent); }
-.ProseMirror .columns-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; font-size: .75rem; color: var(--muted); margin-bottom: .5rem; opacity: .55; transition: opacity .15s; user-select: none; }
+.ProseMirror .columns-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; font-size: .75rem; color: var(--muted); margin-bottom: .5rem; opacity: .85; transition: opacity .15s; user-select: none; }
 .ProseMirror .columns-wrap:hover .columns-bar, .ProseMirror .columns-wrap:focus-within .columns-bar { opacity: 1; }
 .ProseMirror .cb-handle { cursor: grab; font-weight: 600; }
 .ProseMirror .columns-bar select { font: inherit; padding: 0 .2rem; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); color: inherit; }

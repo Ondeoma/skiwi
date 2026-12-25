@@ -109,7 +109,7 @@ def draggable(r: DbRow): String = if (r.page.canEdit) "true" else "false"
 .grid { display: grid; grid-template-columns: repeat(7, 1fr); border-left: 1px solid var(--line); border-top: 1px solid var(--line); }
 .wd { font-size: .72rem; color: var(--muted); text-align: center; padding: 2px; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .day { min-height: 5.2rem; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 2px 3px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.day.out { background: var(--side); opacity: .6; }
+.day.out { background: var(--side); opacity: .8; }
 .day.today .dnum { color: var(--accent); font-weight: 700; }
 .day.drop { outline: 2px dashed var(--accent); outline-offset: -2px; }
 .dnum { font-size: .72rem; display: flex; justify-content: space-between; }

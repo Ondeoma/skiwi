@@ -166,7 +166,7 @@ def title(p: Props): String = s"📣 外部への通知（Webhook）— ${p.name
 .note, .hint { font-size: .78rem; color: var(--muted); line-height: 1.55; }
 .list { list-style: none; padding: 0; margin: .4rem 0; }
 .hook { border: 1px solid var(--line); border-radius: 8px; padding: .5rem .7rem; margin-bottom: .5rem; font-size: .85rem; }
-.hook.off { opacity: .6; }
+.hook.off { opacity: .8; }
 .h-head { display: flex; align-items: center; gap: .5rem; }
 .fmt { font-size: .7rem; color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; }
 .en { margin-left: auto; font-size: .8rem; display: flex; align-items: center; gap: .25rem; }

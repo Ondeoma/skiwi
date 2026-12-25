@@ -151,7 +151,7 @@ def save(s: State, props: Props): Unit = validate(s) match {
 .spacer { flex: 1; }
 .list { display: flex; flex-direction: column; gap: .25rem; max-height: 46vh; overflow-y: auto; margin-bottom: .6rem; }
 .row { display: flex; align-items: center; gap: .35rem; }
-.row.removed .name { text-decoration: line-through; opacity: .5; }
+.row.removed .name { text-decoration: line-through; opacity: .8; }
 .dot { width: .8rem; height: .8rem; border-radius: 3px; flex: none; }
 .name { flex: 1; min-width: 0; }
 .col { display: flex; flex-direction: column; gap: .3rem; font-size: .85rem; }

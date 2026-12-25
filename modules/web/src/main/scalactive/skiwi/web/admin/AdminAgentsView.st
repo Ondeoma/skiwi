@@ -192,13 +192,13 @@ select { font: inherit; background: var(--bg); color: inherit; border: 1px solid
 .created code { display: inline-block; padding: .2rem .5rem; background: var(--side); border-radius: 4px; word-break: break-all; margin-right: .5rem; }
 .created .note { margin: .6rem 0 0; font-size: .85rem; }
 .agent { border: 1px solid var(--line); border-radius: 8px; padding: .8rem 1rem; margin: 1rem 0; }
-.agent.disabled { opacity: .7; }
+.agent.disabled { opacity: .8; }
 .head { display: flex; gap: .6rem; align-items: center; flex-wrap: wrap; }
 .acts { margin-left: auto; display: flex; gap: .4rem; flex-wrap: wrap; }
 table { width: 100%; border-collapse: collapse; margin-top: .6rem; font-size: .88rem; }
 th { text-align: left; font-size: .78rem; color: var(--muted); border-bottom: 1px solid var(--line); padding: .35rem .4rem; }
 td { border-bottom: 1px solid var(--line); padding: .4rem; }
-tr.revoked td { opacity: .55; }
+tr.revoked td { opacity: .8; }
 .small { font-size: .78rem; }
 .badge { font-size: .7rem; color: var(--danger); border: 1px solid var(--danger); border-radius: 4px; padding: 0 4px; }
 .muted { color: var(--muted); }

@@ -67,7 +67,7 @@ td { border-bottom: 1px solid var(--line); padding: .45rem .4rem; vertical-align
 td a { color: var(--accent); text-decoration: none; }
 .small { font-size: .78rem; }
 .acts { white-space: nowrap; display: flex; gap: .6rem; align-items: center; }
-tr.expired td { opacity: .6; }
+tr.expired td { opacity: .8; }
 .badge { margin-left: .3rem; font-size: .7rem; color: var(--danger); border: 1px solid var(--danger); border-radius: 4px; padding: 0 4px; }
 .badge.pin { color: var(--muted); border-color: var(--line); }
 </style>

@@ -650,11 +650,11 @@ def crumbIcon(c: Page): String = c.icon.getOrElse(if (c.isDatabase) "📊" else 
 .crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: .15rem .35rem; font-size: .78rem; color: var(--muted); margin: -.6rem 0 .6rem; }
 .crumb { color: var(--muted); text-decoration: none; max-width: 16rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 1px 4px; border-radius: 4px; }
 .crumb:hover { color: var(--fg); background: var(--hover); }
-.crumbs .sep { opacity: .6; }
+.crumbs .sep { opacity: .85; }
 .icon-wrap { position: relative; display: inline-block; }
 .page-icon { font-size: 2.8rem; line-height: 1.2; border: none; padding: 0 .1em; border-radius: 8px; }
 .page-icon:disabled { cursor: default; background: transparent; }
-.page-icon.empty { font-size: .85rem; color: var(--muted); padding: 2px 6px; opacity: .7; }
+.page-icon.empty { font-size: .85rem; color: var(--muted); padding: 2px 6px; opacity: .85; }
 .page-icon.empty:hover { opacity: 1; }
 .title { width: 100%; border: none; outline: none; background: transparent; font-size: 2.2rem; font-weight: 700; display: block; }
 .menu-wrap { position: relative; }

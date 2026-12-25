@@ -174,7 +174,7 @@ def addable(s: State, props: Props): List[DbProp] = answerable(props).filterNot(
 .note { line-height: 1.55; }
 .list { list-style: none; padding: 0; margin: .4rem 0; }
 .item { border: 1px solid var(--line); border-radius: 8px; padding: .5rem .7rem; margin-bottom: .45rem; font-size: .85rem; }
-.item.off { opacity: .6; }
+.item.off { opacity: .8; }
 .h { display: flex; align-items: center; gap: .4rem; }
 .tag { font-size: .7rem; border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; color: var(--muted); }
 .spacer { flex: 1; }

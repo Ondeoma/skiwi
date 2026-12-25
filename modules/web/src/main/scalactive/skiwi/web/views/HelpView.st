@@ -215,7 +215,7 @@ def back(): Unit = if (dom.window.history.length > 1) dom.window.history.back() 
 .help .md h3 { font-size: 1.08rem; margin: 1.6rem 0 .4rem; }
 .help .md h1, .help .md h2, .help .md h3 { position: relative; scroll-margin-top: 1rem; }
 .help .md .anchor { position: absolute; left: -1.1em; color: var(--muted); text-decoration: none; opacity: 0; font-weight: 400; }
-.help .md h2:hover .anchor, .help .md h3:hover .anchor { opacity: .6; }
+.help .md h2:hover .anchor, .help .md h3:hover .anchor { opacity: .85; }
 .help .md .flash { animation: help-flash 1.4s ease; }
 @keyframes help-flash { 0% { background: rgba(250,204,21,.45); } 100% { background: transparent; } }
 .help .md a { color: var(--accent); }

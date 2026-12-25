@@ -407,7 +407,7 @@ def title(p: Props): String = s"⚙ 自動化ルール — ${p.name}"
 .note { line-height: 1.55; }
 .list { list-style: none; padding: 0; margin: .4rem 0; }
 .rule { border: 1px solid var(--line); border-radius: 8px; padding: .45rem .7rem; margin-bottom: .45rem; font-size: .85rem; }
-.rule.off { opacity: .55; }
+.rule.off { opacity: .8; }
 .r-head { display: flex; align-items: center; gap: .4rem; }
 .desc { margin: .15rem 0; }
 .spacer { flex: 1; }

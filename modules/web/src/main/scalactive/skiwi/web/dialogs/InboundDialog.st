@@ -177,7 +177,7 @@ def title(p: Props): String = s"📥 受信用の Webhook — ${p.name}"
 pre { font-size: .75rem; white-space: pre-wrap; word-break: break-all; background: var(--bg); padding: .4rem; border-radius: 6px; }
 .list { list-style: none; padding: 0; margin: .4rem 0; }
 .hook { border: 1px solid var(--line); border-radius: 8px; padding: .45rem .7rem; margin-bottom: .45rem; font-size: .85rem; }
-.hook.off { opacity: .55; }
+.hook.off { opacity: .8; }
 .h-head { display: flex; align-items: center; gap: .4rem; flex-wrap: wrap; }
 .tag { font-size: .7rem; color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; }
 .spacer { flex: 1; }

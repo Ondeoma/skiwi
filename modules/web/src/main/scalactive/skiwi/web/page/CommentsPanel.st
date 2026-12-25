@@ -269,7 +269,7 @@ header { display: flex; align-items: center; gap: .5rem; padding: .6rem .8rem; b
 .thread { border: 1px solid var(--line); border-radius: 9px; padding: .5rem .6rem; margin: .5rem 0; transition: box-shadow .3s; }
 .thread.focus { box-shadow: 0 0 0 2px var(--accent); }
 .anchor { display: block; width: 100%; text-align: left; border: none; border-left: 3px solid rgba(234,179,8,.7); background: rgba(234,179,8,.10); font-size: .78rem; padding: .2rem .45rem; border-radius: 3px; margin-bottom: .35rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.anchor.missing { opacity: .6; border-left-color: var(--line); }
+.anchor.missing { opacity: .8; border-left-color: var(--line); }
 .anchor.static { cursor: default; }
 .c { padding: .25rem 0; }
 .c.reply { margin-left: .8rem; padding-left: .5rem; border-left: 2px solid var(--line); }

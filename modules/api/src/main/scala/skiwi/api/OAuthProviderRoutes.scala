@@ -272,9 +272,9 @@ final class OAuthProviderRoutes(st: IntegrationStore,
            |<title>${Html.escape(title)} | skiwi</title><style>
            |:root{color-scheme:light dark}body{margin:0;font-family:system-ui,-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif;background:#f5f5f4;color:#1f2937;
            |display:flex;min-height:100vh;align-items:center;justify-content:center;padding:1rem;box-sizing:border-box}
-           |@media(prefers-color-scheme:dark){body{background:#18181b;color:#e5e7eb}.card{background:#27272a!important;border-color:#3f3f46!important}}
+           |@media(prefers-color-scheme:dark){body{background:#121212;color:#e5e7eb}.muted,code{color:#bbc0c9!important}.card{background:#1e1e1e!important;border-color:#3f3f46!important}}
            |.card{background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:1.6rem 1.8rem;max-width:460px;width:100%;box-shadow:0 10px 30px rgba(0,0,0,.12)}
-           |h1{font-size:1.15rem;margin:0 0 .8rem}p{line-height:1.7;margin:.4rem 0}.muted{color:#6b7280;font-size:.85rem}.logo{font-weight:800;margin-bottom:.6rem}
+           |h1{font-size:1.15rem;margin:0 0 .8rem}p{line-height:1.7;margin:.4rem 0}.muted{color:#4b5563;font-size:.85rem}.logo{font-weight:800;margin-bottom:.6rem}
            |.actions{display:flex;gap:.6rem;justify-content:flex-end;margin-top:1.2rem}button{font:inherit;border-radius:8px;padding:.5rem 1.1rem;cursor:pointer;
            |border:1px solid #d1d5db;background:transparent;color:inherit}button.primary{background:#2563eb;border-color:#2563eb;color:#fff}
            |a.button{display:inline-block;text-decoration:none;border-radius:8px;padding:.5rem 1.1rem;background:#2563eb;color:#fff}

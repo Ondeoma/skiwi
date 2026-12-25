@@ -50,7 +50,7 @@ def pick(l: String): Unit = Store.labelFilter := (if (isOn(l)) None else Some(l)
 .chips { display: flex; flex-wrap: wrap; gap: .3rem; }
 .chip { font-size: .78rem; border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; color: var(--muted); background: none; }
 .chip.on { border-color: var(--accent); color: var(--fg); background: var(--hover); }
-.n { font-size: .7rem; opacity: .7; }
+.n { font-size: .7rem; opacity: .85; }
 .head { font-size: .8rem; font-weight: 600; color: var(--muted); margin: .8rem 0 .2rem; }
 .item { display: block; padding: .3rem .5rem; border-radius: 6px; color: inherit; text-decoration: none; font-size: .9rem; }
 .item:hover, .item.router-link-active { background: var(--hover); }

@@ -408,7 +408,7 @@ def themeLabel: String = s"表示の明暗: ${Theme.labels(Theme.mode.v)}"
 .page-icon { font-size: 2.8rem; line-height: 1.2; }
 .title { font-size: 2.2rem; margin: .2rem 0 .3rem; }
 .meta { color: var(--muted); font-size: .8rem; margin: 0 0 1.5rem; }
-.dim { opacity: .5; }
+.dim { opacity: .8; }
 .rel-btn { text-decoration: none; margin-left: .6rem; border: none; background: none; color: var(--accent); padding: 0; font-size: .8rem; cursor: pointer; }
 .rel { margin: -.8rem 0 1.5rem; padding: .6rem .8rem; border: 1px solid var(--line); border-radius: 8px; background: var(--side); font-size: .85rem; max-height: 18rem; overflow: auto; }
 .rel ul { list-style: none; margin: 0; padding: 0; }
