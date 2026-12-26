@@ -26,16 +26,20 @@
 .bubble .sep { width: 1px; align-self: stretch; background: var(--line); margin: 0 2px; }
 .bubble .danger:hover { color: var(--danger); }
 
+/* --- メニュー（ブロック・表に共通の、縦に並ぶ一覧） --- */
+.menu-list { z-index: 70; width: 240px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 4px; box-shadow: 0 8px 24px rgba(0,0,0,.18); display: flex; flex-direction: column; font-size: .88rem; }
+.menu-list > button { display: flex; align-items: center; gap: .4rem; text-align: left; border: none; padding: .35rem .6rem; border-radius: 6px; background: none; }
+.menu-list > button:hover { background: var(--hover); }
+.menu-list > button:disabled { opacity: .5; cursor: default; background: none; }
+.menu-list .arrow { margin-left: auto; color: var(--muted); }
+.menu-list hr { border: none; border-top: 1px solid var(--line); margin: 3px 0; width: 100%; }
+.menu-list .danger:hover { color: var(--danger); }
+.menu-list .sub { margin: .4rem .6rem .2rem; font-size: .72rem; color: var(--muted); }
+
 /* --- ブロックのメニュー --- */
-.block-menu { position: fixed; z-index: 70; width: 240px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 4px; box-shadow: 0 8px 24px rgba(0,0,0,.18); display: flex; flex-direction: column; font-size: .88rem; }
-.block-menu > button { display: flex; align-items: center; gap: .4rem; text-align: left; border: none; padding: .35rem .6rem; border-radius: 6px; background: none; }
-.block-menu > button:hover { background: var(--hover); }
-.block-menu .arrow { margin-left: auto; color: var(--muted); }
+.block-menu { position: fixed; }
 .block-menu .ic { width: 1.6rem; color: var(--muted); font-size: .8rem; text-align: center; }
 .block-menu .back { color: var(--muted); font-size: .8rem; }
-.block-menu hr { border: none; border-top: 1px solid var(--line); margin: 3px 0; width: 100%; }
-.block-menu .danger:hover { color: var(--danger); }
-.block-menu .sub { margin: .4rem .6rem .2rem; font-size: .72rem; color: var(--muted); }
 .block-menu .swatches { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; padding: 0 .5rem; }
 .block-menu .sw { height: 28px; border: 1px solid var(--line); border-radius: 6px; font-weight: 700; padding: 0; background: none; }
 .block-menu .clear { margin-top: .5rem; color: var(--muted); font-size: .8rem; }
@@ -43,17 +47,19 @@
 /* --- 表の操作 --- */
 .table-handle { position: absolute; z-index: 20; width: 22px; height: 22px; padding: 0; line-height: 20px; font-weight: 700; color: var(--muted); background: var(--bg); border: 1px solid var(--line); border-radius: 5px; }
 .table-handle:hover, .table-handle.on { color: var(--accent); border-color: var(--accent); }
-.table-menu { position: absolute; z-index: 30; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 6px; box-shadow: 0 8px 24px rgba(0,0,0,.18); display: flex; flex-direction: column; gap: 4px; font-size: .82rem; }
-.table-menu .grp { display: flex; align-items: center; gap: 3px; }
-.table-menu .lbl { width: 2.6em; color: var(--muted); font-size: .78rem; flex: none; }
-.table-menu .grp button { border: none; padding: 2px 7px; white-space: nowrap; }
-.table-menu .grp button.on { color: var(--accent); background: var(--hover); }
-.table-menu .danger:hover { color: var(--danger); }
-.table-menu .wide { width: 100%; text-align: left; }
-.table-menu .colors { gap: 4px; }
-.table-menu .colors .swatch { width: 20px; height: 20px; padding: 0; border: 1px solid var(--line); border-radius: 4px; }
+/* 低い画面では、メニューの中をスクロールする */
+.table-menu { position: absolute; max-height: calc(100vh - 16px); overflow-y: auto; overscroll-behavior: contain; }
+.table-menu > * { flex: none; }
+.table-menu > button { padding: .22rem .6rem; }
+.table-menu .sub { margin: .2rem .6rem .1rem; line-height: 1.4; }
+.table-menu .ti { flex: none; width: 18px; display: inline-flex; justify-content: center; }
+.table-menu .ti svg { fill: none; stroke: var(--muted); }
+.table-menu .ti .on { fill: var(--accent); stroke: var(--accent); }
+.table-menu .ti .del { fill: var(--danger); stroke: var(--danger); }
+.table-menu .colors { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; padding: .15rem .6rem .35rem; }
+.table-menu .colors .swatch { height: 22px; padding: 0; border: 1px solid var(--line); border-radius: 5px; }
 .table-menu .colors .swatch.on { outline: 2px solid var(--accent); outline-offset: 1px; }
-.table-menu .colors .none { font-size: .75rem; color: var(--muted); line-height: 18px; }
+.table-menu .colors .none { font-size: .75rem; color: var(--muted); line-height: 20px; }
 
 /* --- 候補メニュー --- */
 .slash-menu { position: absolute; z-index: 50; width: 280px; max-height: 320px; overflow-y: auto; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.18); padding: 4px; }

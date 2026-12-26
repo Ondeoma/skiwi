@@ -26,6 +26,7 @@ import {
 import { h, setChildren } from '../ui/dom'
 import { openBlockMenu } from './blockMenu'
 import { tableControls } from './tableControls'
+import { contextMenus } from './contextMenu'
 
 
 export interface CreateOptions {
@@ -329,11 +330,14 @@ export function create(el: HTMLElement, opts: CreateOptions): EditorHandle {
   function openMenu(e: MouseEvent) {
     const hv = hovered
     if (!hv) return
-    closeBlockMenu?.()
     // つまみの位置のブロックを、今の文書から取り直す（同じブロックの上ではつまみの通知が来ないため、属性が古いことがある）
     const node = editor.state.doc.nodeAt(hv.pos) ?? hv.node
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
-    closeBlockMenu = openBlockMenu(area, { editor, node, pos: hv.pos, at: { x: r.right + 4, y: r.top }, pageId: opts.pageId, onClose: () => { closeBlockMenu = null } })
+    showBlockMenu(node, hv.pos, { x: r.right + 4, y: r.top })
+  }
+  function showBlockMenu(node: PMNode, pos: number, at: { x: number; y: number }) {
+    closeBlockMenu?.()
+    closeBlockMenu = openBlockMenu(area, { editor, node, pos, at, pageId: opts.pageId, onClose: () => { closeBlockMenu = null } })
   }
 
   // --- URL を貼り付けたとき: リンクのまま／カード／埋め込み を選べる --------------------------------
@@ -374,7 +378,9 @@ export function create(el: HTMLElement, opts: CreateOptions): EditorHandle {
   editor.on('selectionUpdate', () => { if (urlMenu && editor.state.selection.from !== urlMenu.to) closeUrlMenu() })
 
   // --- 表の操作 ------------------------------------------------------------------------------
-  const stopTable = tableControls(editor, area)
+  const table = tableControls(editor, area)
+  // 右クリックで、その場所のパーツのメニューを開く
+  const stopContext = contextMenus(editor, area, { table: table.openAt, block: showBlockMenu })
 
   /** 表示モードでは開閉ブロックのタイトルをクリックしても開閉する（編集モードではタイトルの編集になる） */
   function onAreaClick(e: MouseEvent) {
@@ -415,7 +421,8 @@ export function create(el: HTMLElement, opts: CreateOptions): EditorHandle {
       provider.awareness.off('change', emitPresence)
       closeBlockMenu?.()
       closeUrlMenu()
-      stopTable()
+      stopContext()
+      table.stop()
       editor.off('transaction', onTransaction)
       setDragHandle(false)
       editor.destroy()

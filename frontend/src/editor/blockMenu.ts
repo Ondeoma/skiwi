@@ -32,7 +32,7 @@ export function openBlockMenu(parent: HTMLElement, p: { editor: Editor; node: PM
   const isText = ['paragraph', 'heading', 'bulletList', 'orderedList', 'taskList', 'blockquote', 'details'].includes(node.type.name)
   /** 中身の範囲（変換・色はこの範囲の文字に対して行う） */
   const inner = () => ({ from: pos + 1, to: pos + node.nodeSize - 1 })
-  const el = h('div', { class: 'block-menu', role: 'menu', 'data-testid': 'block-menu' })
+  const el = h('div', { class: 'menu-list block-menu', role: 'menu', 'data-testid': 'block-menu' })
   el.style.left = `${Math.min(p.at.x, window.innerWidth - 250)}px`
   el.style.top = `${Math.min(p.at.y, window.innerHeight - 380)}px`
   let stop = () => {}
@@ -105,13 +105,30 @@ export function openBlockMenu(parent: HTMLElement, p: { editor: Editor; node: PM
     } finally { busy = false; if (!closed) draw() }
   }
 
-  const item = (label: (string | HTMLElement)[], testid: string | undefined, onclick: () => void, extra: Record<string, unknown> = {}) =>
+  const item = (label: (string | HTMLElement | false)[], testid: string | undefined, onclick: () => void, extra: Record<string, unknown> = {}) =>
     h('button', { role: 'menuitem', 'data-testid': testid, onclick, ...extra }, label)
+  /** そのブロックだけの操作（画像の配置・パネルのアイコンと色） */
+  function own(): HTMLElement[] {
+    if (node.type.name === 'image') {
+      const cur = (node.attrs.align as string | null) ?? 'left'
+      // 左寄せは既定値（属性なし）として保存する
+      const align = (a: string) => { editor.view.dispatch(editor.state.tr.setNodeAttribute(pos, 'align', a === 'left' ? null : a)); done() }
+      return ([['left', '⇤ 左寄せ'], ['center', '↔ 中央'], ['right', '⇥ 右寄せ']] as const).map(([a, label]) =>
+        item([label, cur === a && h('span', { class: 'arrow' }, '✓')], `block-align-${a}`, () => align(a)))
+    }
+    if (node.type.name === 'panel') {
+      const btn = (editor.view.nodeDOM(pos) as HTMLElement | null)?.querySelector<HTMLElement>(':scope > .panel-icon > .panel-icon-btn')
+      return btn ? [item(['🎨 アイコンと色を変更…'], 'block-panel', () => { done(); btn.click() })] : []
+    }
+    return []
+  }
   const back = () => h('button', { class: 'back', onclick: () => { tab = 'main'; draw() } }, '‹ 戻る')
 
   function draw() {
     if (tab === 'main') {
+      const mine = own()
       setChildren(el,
+        mine, mine.length > 0 && h('hr'),
         isText && item(['🔁 変換', h('span', { class: 'arrow' }, '›')], 'block-turn', () => { tab = 'turn'; draw() }),
         isText && item(['🎨 色', h('span', { class: 'arrow' }, '›')], 'block-color', () => { tab = 'color'; draw() }),
         item(['⧉ 複製'], 'block-duplicate', duplicate),

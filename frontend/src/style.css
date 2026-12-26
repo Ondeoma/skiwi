@@ -71,17 +71,21 @@ body.dragging-files .ProseMirror[contenteditable="true"] { outline: 2px dashed v
 .collaboration-carets__label { position: absolute; top: -1.5em; left: -1px; font-size: 12px; line-height: 1.4; color: #fff; padding: 0 4px; border-radius: 3px 3px 3px 0; white-space: nowrap; user-select: none; }
 
 /* ---- ブロック ---- */
+/* 箇条書き・番号付き・チェックリストの行間（段落の既定の余白 1em は項目の間には広すぎる）。1 つの項目に段落が並ぶときだけ少し空ける */
+.ProseMirror li { line-height: 1.55; margin: .1em 0; }
+.ProseMirror li > p, .ProseMirror li > div > p { margin: 0; }
+.ProseMirror li p + p { margin-top: .4em; }
+.ProseMirror li :is(ul, ol) { margin: .1em 0; }
 .ProseMirror ul[data-type="taskList"] { list-style: none; padding-left: .2em; }
 .ProseMirror ul[data-type="taskList"] li { display: flex; gap: .45em; align-items: flex-start; }
-/* チェックボックスの箱を1行目の文字の高さの中央に揃える（行の高さ = 1.7em） */
-.ProseMirror ul[data-type="taskList"] li > label { flex: none; display: flex; align-items: center; height: 1.7em; margin: 0; user-select: none; }
+/* チェックボックスの箱を1行目の文字の高さの中央に揃える（1lh = 1 行の高さ） */
+.ProseMirror ul[data-type="taskList"] li > label { flex: none; display: flex; align-items: center; height: 1lh; margin: 0; user-select: none; }
 .ProseMirror ul[data-type="taskList"] li > label input { margin: 0; width: 1em; height: 1em; cursor: pointer; }
 .ProseMirror ul[data-type="taskList"] li > label span { display: none; }
 .ProseMirror ul[data-type="taskList"] li > div { flex: 1; min-width: 0; }
-.ProseMirror ul[data-type="taskList"] li > div > p { margin: 0; }
 .ProseMirror ul[data-type="taskList"] li[data-checked="true"] > div { color: var(--muted); text-decoration: line-through; }
 .ProseMirror .details { display: flex; gap: .2em; margin: .6em 0; border: 1px solid var(--line); border-radius: 8px; padding: .35em .6em .35em .3em; }
-.ProseMirror .details > button { border: none; padding: 0 .3em; height: 1.7em; color: var(--muted); flex: none; }
+.ProseMirror .details > button { border: none; padding: 0 .3em; height: 1lh; color: var(--muted); flex: none; }
 .ProseMirror .details > button::before { content: '▸'; display: inline-block; transition: transform .15s; }
 .ProseMirror .details.is-open > button::before { transform: rotate(90deg); }
 .ProseMirror .details > div { flex: 1; min-width: 0; }
@@ -189,7 +193,7 @@ body.dragging-files .ProseMirror[contenteditable="true"] { outline: 2px dashed v
 .ProseMirror .toc li { margin: .1em 0; display: flex; }
 .ProseMirror .toc li::before { content: '•'; flex: none; width: 1em; color: var(--muted); }
 .ProseMirror .toc li[data-level="1"]::before { content: '◦'; }
-.ProseMirror .toc li[data-level="2"]::before { content: '▪'; font-size: .8em; line-height: 2.1; }
+.ProseMirror .toc li[data-level="2"]::before { content: '▪'; font-size: .8em; line-height: 1.94; }
 .ProseMirror .toc a { text-decoration: none; }
 .ProseMirror .child-pages { border-left: 3px solid var(--line); padding: .2em 0 .2em .9em; margin: .8em 0; }
 .ProseMirror[contenteditable="true"] .child-pages.selected { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
